@@ -1,5 +1,5 @@
 // Punktlandung – Service Worker: Offline-Start und Mitteilungen.
-const CACHE = 'punktlandung-v32';
+const CACHE = 'punktlandung-v33';
 const SHELL = [
   './',
   './index.html',

@@ -274,11 +274,50 @@ function rangeLabel(days, view) {
   return `${left} – ${right}`;
 }
 
+/** 1.16: Prüft der Server noch? Tagsüber (6–21:30) gilt: seit 20 Min. keine erfolgreiche Prüfung = Warnung. */
+export function staleSince(S) {
+  const acc = S.state?.account;
+  if (!acc || S.demo || acc.status === 'auth_failed') return null;
+  const last = Date.parse(acc.lastSuccessAt || '');
+  if (!last) return null;
+  const n = new Date();
+  const min = n.getHours() * 60 + n.getMinutes();
+  if (min < 6 * 60 || min >= 21 * 60 + 30) return null;
+  return Date.now() - last > 20 * 60000 ? new Date(last) : null;
+}
+const sinceText = (d) => (d.toDateString() === new Date().toDateString()
+  ? `seit ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} Uhr`
+  : `seit ${WD_LONG[d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1}.`);
+
+function staleBox(S) {
+  const d = staleSince(S);
+  if (!d) return '';
+  return `<div class="warn-box" role="alert"><b>${icon('bell')}Punktlandung prüft ${esc(sinceText(d))} nicht</b>
+    <span>Neue Ausfälle können gerade fehlen. Schau zur Sicherheit selbst in Untis – ich melde mich, sobald es wieder läuft.</span>
+    <button class="mini acc" data-act="refresh" ${S.busy.refresh ? 'disabled' : ''}>${S.busy.refresh ? 'prüfe …' : 'Jetzt prüfen'}</button></div>`;
+}
+
+/** Zeile „Ausfall-Wächter“ bei Ich: läuft der Server, kommen Mitteilungen an? */
+function watchRow(S) {
+  const acc = S.state?.account || {};
+  const dev = S.state?.device || {};
+  const d = staleSince(S);
+  const bad = acc.status === 'auth_failed' || acc.status === 'error' || !!d;
+  const head = acc.status === 'auth_failed' ? 'Wächter steht – Anmeldung nötig'
+    : d ? `Wächter hängt ${sinceText(d)}` : acc.status === 'error' ? 'Wächter hat Probleme' : 'Wächter läuft';
+  const sub = [
+    `zuletzt geprüft ${ago(acc.lastSuccessAt || acc.lastCheckAt)}`,
+    dev.pushOkAt ? `letzte Mitteilung angekommen ${ago(dev.pushOkAt)}` : '',
+  ].filter(Boolean).join(' · ');
+  return `<div class="row"><span class="r-ico ${bad ? 'warn' : 'ok'}">${icon(bad ? 'bell' : 'check')}</span><span class="label">${esc(head)}<small>${esc(sub)}</small></span></div>`;
+}
+
 function liveChip(S) {
   const acc = S.state?.account;
   if (!acc) return '';
-  const bad = acc.status === 'auth_failed' || acc.status === 'error';
-  const label = S.busy.refresh ? 'prüfe …' : bad ? (acc.status === 'auth_failed' ? 'Anmeldung nötig' : 'Störung') : `live · ${ago(acc.lastCheckAt).replace('gerade eben', 'jetzt')}`;
+  const stale = !!staleSince(S);
+  const bad = acc.status === 'auth_failed' || acc.status === 'error' || stale;
+  const label = S.busy.refresh ? 'prüfe …' : bad ? (acc.status === 'auth_failed' ? 'Anmeldung nötig' : stale ? 'hängt' : 'Störung') : `live · ${ago(acc.lastCheckAt).replace('gerade eben', 'jetzt')}`;
   return `<button class="live ${bad ? 'bad' : ''} ${S.busy.refresh ? 'busy' : ''}" data-act="refresh" aria-label="Jetzt prüfen">
     <i></i><span>${label}</span>${icon('refresh')}</button>`;
 }
@@ -718,6 +757,7 @@ function plan(S) {
   const canPrev = stepDay(S, -1) && stepDay(S, -1) !== days[0];
   const canNext = !!stepDay(S, 1);
   return `${head}
+    ${staleBox(S)}
     ${coursesPrompt(S)}
     ${hero(S, blocks)}
     ${planHint(S, blocks)}
@@ -1149,8 +1189,10 @@ function me(S) {
       ${acc.className ? `<span class="pr-class"><small>Klasse</small><b>${esc(acc.className)}</b></span>` : ''}
     </div>
 
+    ${staleBox(S)}
     <h4 class="section-title">Mitteilungen</h4>
     <div class="group">
+      ${watchRow(S)}
       <button class="row link" data-act="openHistory"><span class="r-ico">${icon('bell')}</span><span class="label">Verlauf & Freistunden-Rückblick<small>${(S.state?.events || []).length} Meldungen</small></span>${(() => { const u = (S.state?.events || []).filter((e) => e.id > (S.lastSeenEvent || 0) && e.kind !== 'test').length; return u ? `<em class="badge inline">${u}</em>` : ''; })()}${icon('right', 'chev')}</button>
       ${pushRow(S)}
       <label class="row"><span class="label">„Doch Unterricht“ melden<small>Wenn ein Ausfall zurückgenommen wird</small></span>
@@ -1247,7 +1289,29 @@ export function lessonSheet(b, hw = []) {
     <button class="btn ${b.st === 'exam' && b.d > today() ? 'soft' : ''}" data-act="hwNew" data-subject="${esc(b.sl)}" data-su="${esc(b.su)}" data-from="${b.d}">${icon('plus')}Hausaufgabe eintragen</button>
     ${b.st === 'cancel' && b.d >= today() ? `<button class="btn soft" data-act="shareCancel" data-i="${esc(b.ks[0])}">${icon('share')}Ausfall teilen</button>` : ''}
     <button class="btn soft" data-act="closeSheet">Schließen</button>
+    <button class="btn link" data-act="reportOpen" data-i="${esc(b.ks[0])}">Stimmt nicht mit Untis überein?</button>
   </div>`;
+}
+
+/** 1.16: Meldung „Stimmt nicht mit Untis überein“ – Server speichert dazu die Untis-Daten dieser Stunde. */
+export function reportSheet(b, busy = false) {
+  const def = b.st === 'cancel' ? 'happens' : 'cancel';
+  const opt = (v, label, sub) => `<label class="rep-opt"><input type="radio" name="what" value="${v}" ${v === def ? 'checked' : ''}><span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
+  return `<form class="sheet-body" data-submit="reportSend" style="--h:${hue(b.su, b.sl)}">
+    <div class="sheet-kicker">${esc(dayWord(b.d))} · ${hhmm(b.s)}–${hhmm(b.e)}</div>
+    <h3 class="sheet-title"><i class="subj-dot"></i>${esc(b.sl)}: Was steht in Untis?</h3>
+    <input type="hidden" name="k" value="${esc(b.ks[0])}">
+    <div class="rep-opts">
+      ${opt('cancel', 'Die Stunde fällt aus', 'z. B. EVA, durchgestrichen, Entfall')}
+      ${opt('happens', 'Die Stunde findet statt', 'Punktlandung zeigt fälschlich einen Ausfall')}
+      ${opt('other', 'Etwas anderes', 'Raum, Lehrkraft, Uhrzeit …')}
+    </div>
+    <label class="field"><span>Was genau? (freiwillig)</span>
+      <textarea class="input" name="note" rows="3" maxlength="500" placeholder="z. B. „In Untis ist die Lehrerin durchgestrichen“"></textarea></label>
+    <p class="muted small-note">Mit der Meldung speichert der Server, was Untis zu dieser Stunde geschickt hat. So lässt sich die Erkennung verbessern.</p>
+    <button class="btn" type="submit" ${busy ? 'disabled' : ''}>${busy ? '<span class="spin"></span>Wird gesendet …' : `${icon('send')}Meldung senden`}</button>
+    <button class="btn soft" type="button" data-act="closeSheet">Abbrechen</button>
+  </form>`;
 }
 
 export function confirmLogoutSheet() {

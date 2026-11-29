@@ -1303,6 +1303,34 @@ const actions = {
     render();
     toast(msg, 3200);
   },
+  // 1.16: „Stimmt nicht mit Untis überein“
+  reportOpen(el) {
+    const b = blockByKey(el.dataset.i);
+    if (!b) return;
+    if (S.demo) return toast('Vorschau – Meldungen gehen nur mit echtem Konto.');
+    S.reportBlock = b;
+    updateSheet(V.reportSheet(b));
+  },
+  async reportSend(form) {
+    const b = S.reportBlock;
+    if (!b || S.busy.report) return;
+    const fd = new FormData(form);
+    const note = String(fd.get('note') || '');
+    const what = String(fd.get('what') || 'other');
+    S.busy.report = true;
+    updateSheet(V.reportSheet(b, true));
+    try {
+      await api('report', { k: String(fd.get('k') || b.ks[0]), what, note });
+      closeSheet();
+      haptic(12);
+      toast('Danke! Die Meldung ist mit den Untis-Daten dieser Stunde gespeichert.', 3600);
+    } catch (e) {
+      updateSheet(V.reportSheet(b));
+      toast(e.message || 'Senden ging nicht.');
+    } finally {
+      S.busy.report = false;
+    }
+  },
   async shareCancel(el) {
     const b = blockByKey(el.dataset.i);
     if (!b) return;
