@@ -467,18 +467,20 @@ function hero(S, blocks) {
   const cancels = day.filter((b) => b.st === 'cancel' && !isPast(b, t, n));
   let title;
   let sub;
+  const cap = boardDay(next.d)[0].toUpperCase() + boardDay(next.d).slice(1);
   if (!active.length) {
-    title = `${boardDay(next.d)[0].toUpperCase() + boardDay(next.d).slice(1)} komplett frei`;
-    sub = `Alle ${units(day)} Stunden fallen aus`;
+    title = TCH ? `${cap} kein Unterricht` : `${cap} komplett frei`;
+    sub = TCH ? `Alle ${units(day)} Stunden entfallen` : `Alle ${units(day)} Stunden fallen aus`;
   } else {
     const first = Math.min(...active.map((b) => b.s));
     const last = Math.max(...active.map((b) => b.e));
     const names = [...new Set(cancels.map((b) => b.sl))].join(', ');
     const period = cancels.length === 1 && next.p ? ` · ${fmtPeriod(next.p, true)}` : '';
-    if (cancels.every((b) => b.e <= first)) title = `Ausschlafen bis ${hhmm(first)}`;
+    const out = TCH ? 'entfällt' : 'fällt aus';
+    if (cancels.every((b) => b.e <= first)) title = TCH ? `Beginn erst um ${hhmm(first)}` : `Ausschlafen bis ${hhmm(first)}`;
     else if (cancels.every((b) => b.s >= last)) title = `Schluss schon um ${hhmm(last)}`;
-    else title = `${cancels.length > 1 ? `${units(cancels)} Stunden fallen aus` : `${next.sl} fällt aus`}`;
-    sub = `${names}${period} fällt aus${next.info ? ' · ' + next.info : next.rep ? ' · dafür ' + next.rep.split(' · ')[0] : ''}`;
+    else title = `${cancels.length > 1 ? `${units(cancels)} Stunden ${TCH ? 'entfallen' : 'fallen aus'}` : `${next.sl} ${out}`}`;
+    sub = `${names}${period} ${out}${next.info ? ' · ' + next.info : next.rep ? ' · dafür ' + next.rep.split(' · ')[0] : ''}`;
   }
   return `<section class="hero" data-act="day" data-v="${next.d}" role="button">
     <small>Nächster Ausfall · ${esc(boardDay(next.d))}</small><b>${esc(title)}</b><p>${esc(sub)}</p></section>`;

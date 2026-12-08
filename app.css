@@ -1684,11 +1684,6 @@ body { font-variant-numeric: tabular-nums; }
   .badge { top: 50%; right: 12px; transform: translateY(-50%); }
   .sky { left: -40px; right: -40px; top: -34px; height: 330px; border-radius: 0 0 0 0; }
 
-  /* Plan: links Heute + Ausfall, rechts der Stundenplan */
-  .screen-plan { display: grid; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); gap: 0 32px; align-items: start; }
-  .plan-side { position: sticky; top: 24px; }
-  .plan-main { padding-top: 95px; }
-  .plan-main .view-seg { margin-top: 0; }
 
   /* Aufgaben und Ich: zwei Spalten */
   .cols2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
@@ -1709,6 +1704,18 @@ body { font-variant-numeric: tabular-nums; }
   .sheet .grab { display: none; }
   #toast { top: 24px; }
   #toast:not(.show) { transform: translate(-50%, calc(-100% - 40px)); }
+}
+@media (min-width: 1200px) {
+  /* Plan: links Jetzt/Danach + Ausfall, rechts der Stundenplan (erst ab 1200 px, sonst wird die Woche zu schmal) */
+  .screen-plan { display: grid; grid-template-columns: minmax(320px, 380px) minmax(0, 1fr); gap: 0 32px; align-items: start; }
+  .plan-side { position: sticky; top: 24px; }
+  .plan-main { padding-top: 95px; }
+  .plan-main .view-seg { margin-top: 0; }
+  /* Noten: Abi-Schnitt links, Zulassung + Ziel-Rechner rechts, Fächer-Tabelle darunter über die ganze Breite */
+  .screen-noten { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
+  .screen-noten > * { grid-column: 1 / -1; }
+  .screen-noten > .card.abi { grid-column: 1; grid-row: span 2; }
+  .screen-noten > .card.adm, .screen-noten > .card.goal { grid-column: 2; }
 }
 @media (min-width: 1000px) and (hover: hover) {
   .ls:hover, .nc-cell:hover, .hero[role="button"]:hover { filter: brightness(1.05); }
