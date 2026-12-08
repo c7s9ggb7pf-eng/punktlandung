@@ -5,7 +5,7 @@ import {
   addDays, parseDay,
 } from './lib.js';
 import * as V from './views.js';
-import { toast, flushToast, confetti, openSheet, updateSheet, closeSheet, haptic, runFlaps, resetFlaps, flapTo } from './ui.js';
+import { toast, flushToast, confetti, openSheet, updateSheet, closeSheet, haptic, icon, runFlaps, resetFlaps, flapTo } from './ui.js';
 import { demoState, demoGrades } from './demo.js';
 import * as G from './grades.js';
 import * as ST from './study.js';
@@ -843,7 +843,7 @@ const actions = {
   },
   view(el) {
     const v = Number(el.dataset.v);
-    if (v === S.prefs.view) return;
+    if (v === V.curView(S)) return;
     const vis = V.visibleDays(S).days;
     const pref = V.defaultDay({ ...S, day: null });
     S.day = vis.includes(pref) ? pref : vis.includes(S.day) ? S.day : vis[0];
@@ -1692,8 +1692,10 @@ const actions = {
     if (!h) return;
     h.done = true;
     haptic(12);
-    el.closest('.hw-item')?.classList.add('gone');
-    setTimeout(render, 380);
+    el.classList.add('pop');
+    el.innerHTML = icon('check');
+    setTimeout(() => el.closest('.hw-item')?.classList.add('gone'), 300);
+    setTimeout(render, 680);
     toast('Erledigt – stark!');
     if (S.demo) return;
     try { setState((await api('hwUpdate', { id, done: true })).state); } catch (e) { h.done = false; render(); toast(e.message); }
@@ -1839,6 +1841,8 @@ function openFromUrl(url) {
 async function boot() {
   applyPrefs();
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyPrefs);
+  // 1.20: Handy ↔ iPad/Mac-Breite: Layout neu zeichnen (Fenster am Mac breiter/schmaler ziehen)
+  for (const q of ['(min-width: 700px)', '(min-width: 1000px)']) matchMedia(q).addEventListener?.('change', () => { if (S.screen === 'main') render(); });
   const demo = new URLSearchParams(location.search).has('demo');
   if ('serviceWorker' in navigator) {
     if (!demo) navigator.serviceWorker.register('./sw.js').catch(() => {});

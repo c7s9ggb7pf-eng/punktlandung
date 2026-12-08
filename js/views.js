@@ -353,7 +353,7 @@ export function visibleDays(S) {
   const blocks = S.state?.snapshot?.blocks || [];
   const all = dayList(S, blocks);
   const anchor = defaultDay(S);
-  const view = S.prefs.view || 3;
+  const view = curView(S);
   if (!all.length) return { all, days: [anchor], anchor };
   if (view === 5) {
     const m = monday(anchor);
@@ -368,7 +368,7 @@ export function visibleDays(S) {
 /** Neuer Ankertag beim Blättern (oder null am Rand). */
 export function stepDay(S, dir) {
   const { all, days } = visibleDays(S);
-  const view = S.prefs.view || 3;
+  const view = curView(S);
   if (view === 5) {
     const m = monday(days[0]);
     const target = all.find((d) => (dir > 0 ? d > addDays(m, 6) : d < m && monday(d) === monday(addDays(m, -7))));
@@ -445,20 +445,11 @@ function boardDay(d) {
   return `${WD_LONG[weekday(d)]}, ${Number(d.slice(8))}.${Number(d.slice(5, 7))}.`;
 }
 
-function weekFree(blocks) {
-  const t = today();
-  const m = monday(t);
-  const sun = addDays(m, 6);
-  return units(blocks.filter((b) => b.st === 'cancel' && b.d >= m && b.d <= sun));
-}
-
 /** Große Karte oben: nächster Ausfall mit Countdown, sonst Ruhe. */
 function hero(S, blocks) {
   const acc = S.state?.account;
   const t = today();
   const n = nowMin();
-  const free = weekFree(blocks);
-  const chip = free ? `<span class="hero-chip">Diese Woche ${free} ${free === 1 ? 'Stunde' : 'Stunden'} frei</span>` : '';
   if (acc?.status === 'auth_failed') {
     return `<section class="hero bad" data-act="relogin" role="button">
       <small>Untis</small><b>Anmeldung erneuern</b><p>Untis lässt Punktlandung gerade nicht rein. Tippe hier, um dich neu anzumelden.</p></section>`;
@@ -469,7 +460,7 @@ function hero(S, blocks) {
     const weekend = (wd === 6 || wd === 0 || (wd === 5 && n > 15 * 60)) && !blocks.some((b) => b.d === t && !isPast(b, t, n));
     return `<section class="hero calm">
       <small>Nächste 7 Tage</small><b>${weekend ? 'Schönes Wochenende' : 'Alles nach Plan'}</b>
-      <p>${weekend ? 'Du hörst von uns, sobald sich etwas ändert.' : 'Gerade fällt nichts aus – du erfährst es sofort, wenn doch.'}</p>${chip}</section>`;
+      <p>${weekend ? 'Du hörst von uns, sobald sich etwas ändert.' : 'Gerade fällt nichts aus – du erfährst es sofort, wenn doch.'}</p></section>`;
   }
   const day = blocks.filter((b) => b.d === next.d);
   const active = day.filter((b) => b.st !== 'cancel');
@@ -490,8 +481,7 @@ function hero(S, blocks) {
     sub = `${names}${period} fällt aus${next.info ? ' · ' + next.info : next.rep ? ' · dafür ' + next.rep.split(' · ')[0] : ''}`;
   }
   return `<section class="hero" data-act="day" data-v="${next.d}" role="button">
-    <span class="hero-cd">${esc(until(next.d, next.s))}</span>
-    <small>Nächster Ausfall · ${esc(boardDay(next.d))}</small><b>${esc(title)}</b><p>${esc(sub)}</p>${chip}</section>`;
+    <small>Nächster Ausfall · ${esc(boardDay(next.d))}</small><b>${esc(title)}</b><p>${esc(sub)}</p></section>`;
 }
 
 /** Überlappende Stunden eines Tages nebeneinander legen. */
@@ -539,11 +529,16 @@ export const isEva = (b) => b.st === 'cancel' && EVA_RE.test(b.info || '');
 export const evaTask = (b) => (b.info || '').split(' · ').map((x) => x.replace(/^\s*EVA\s*[:\-–—·,]?\s*/u, '').trim())
   .filter((x) => x && !/^(EVA|Entfall|entfällt|Lehrkraft fehlt)$/i.test(x)).join(' · ');
 
+/** 1.20: Breite Bildschirme (iPad, Mac): Woche als Standard, volle Fachnamen in der Wochenansicht. */
+const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 700px)').matches;
+export const curView = (S) => S.prefs.view || (wide() ? 5 : 3);
+
 let HW_OPEN = [];
 /** 1.19: Lehrkraft? Wird beim Zeichnen gesetzt (main/onboarding). */
 let TCH = false;
 const who = (b) => (TCH ? (b.kl.length <= 3 ? b.kl : []) : b.te);
-function lessonBlock(b, i, view, top, h, lane, n, t, nm) {
+function lessonBlock(b, i, view, top, h, lane, n, t, nm, k = 0) {
+  if (view === 5 && wide()) view = 3; // breite Spalten: Inhalt wie in der 3-Tage-Ansicht
   const now = b.d === t && b.s <= nm && b.e > nm;
   const past = !now && isPast(b, t, nm);
   const roomOnly = b.st === 'change' && b.notes.some((x) => x.startsWith('Raum')) && !b.notes.some((x) => x.startsWith('Vertretung'));
@@ -566,14 +561,14 @@ function lessonBlock(b, i, view, top, h, lane, n, t, nm) {
   if (b.st !== 'cancel' && HW_OPEN.some((x) => x.d === b.d && x.subject === b.sl)) inner += '<span class="ls-hw" title="Hausaufgabe fällig">HA</span>';
   if (now) inner += `<span class="ls-now">Jetzt</span><span class="ls-prog" style="width:${Math.round(((nm - b.s) / (b.e - b.s)) * 100)}%"></span>`;
   const w = 100 / n;
-  return `<button class="ls ${b.st} ${now ? 'cur' : ''} ${past ? 'past' : ''} ${h < 44 ? 'tight' : ''}" data-act="lesson" data-i="${i}"
-    style="--h:${hue(b.su, b.sl)};top:${top}px;height:${h}px;left:calc(${w * lane}% + 1px);width:calc(${w}% - 2px)"
+  return `<button class="ls ${b.st} ${now && b.st !== 'cancel' ? 'cur' : ''} ${past ? 'past' : ''} ${h < 44 ? 'tight' : ''}" data-act="lesson" data-i="${i}"
+    style="--h:${hue(b.su, b.sl)};--k:${k};top:${top}px;height:${h}px;left:calc(${w * lane}% + 1px);width:calc(${w}% - 2px)"
     aria-label="${esc(`${b.sl}, ${hhmm(b.s)} bis ${hhmm(b.e)}${badgeTxt ? ', ' + badgeTxt : ''}`)}">${inner}</button>`;
 }
 
 function calendar(S, blocks, days) {
   HW_OPEN = (S.state?.homework || []).filter((h) => !h.done).map((h) => ({ d: h.due, subject: h.subject }));
-  const view = S.prefs.view || 3;
+  const view = curView(S);
   const t = today();
   const nm = nowMin();
   const vis = blocks.map((b, i) => ({ b, i })).filter(({ b }) => days.includes(b.d));
@@ -583,7 +578,7 @@ function calendar(S, blocks, days) {
   }
   const start = Math.floor((Math.min(...ref.map((b) => b.s)) - 5) / 15) * 15;
   const end = Math.max(...ref.map((b) => b.e)) + 5;
-  const ppm = view === 1 ? 1.05 : view === 3 ? 0.95 : 0.85;
+  const ppm = wide() ? (view === 1 ? 1.15 : 1.1) : view === 1 ? 1.05 : view === 3 ? 0.95 : 0.85;
   const H = Math.round((end - start) * ppm);
   const y = (m) => Math.round((m - start) * ppm);
 
@@ -614,19 +609,20 @@ function calendar(S, blocks, days) {
       <span>${view === 1 ? WD_LONG[dt.getDay()] : WD[dt.getDay()]}</span><b>${dt.getDate()}</b>${free ? '<em>frei</em>' : ''}</button>`;
   }).join('');
 
+  let k = 0;
   const cols = days.map((d) => {
     const list = lanes(vis.filter(({ b }) => b.d === d));
     const items = list.map(({ b, i, lane, n }) => {
       const top = y(b.s);
       const h = Math.max(view === 5 ? 30 : 34, y(b.e) - top - 3);
-      return lessonBlock(b, i, view, top, h, lane, n, t, nm);
+      return lessonBlock(b, i, view, top, h, lane, n, t, nm, k++);
     }).join('');
     const nowLine = showNow && d === t ? `<i class="nowline" style="top:${y(nm)}px"></i>` : '';
     const empty = list.length ? '' : `<span class="col-empty">${weekday(d) % 6 ? 'frei' : 'Wochenende'}</span>`;
     return `<div class="col ${d === t ? 'today' : ''}">${nowLine}${empty}${items}</div>`;
   }).join('');
 
-  return `<div class="cal v${view}" style="--n:${days.length}">
+  return `<div class="cal v${view}${wide() ? ' wide' : ''}" style="--n:${days.length}">
     <div class="cal-head"><span></span>${head}</div>
     <div class="cal-body" style="height:${H}px">
       <div class="axis">${axis.join('')}</div>
@@ -634,29 +630,6 @@ function calendar(S, blocks, days) {
       <div class="cols">${cols}</div>
     </div>
   </div>`;
-}
-
-/** Himmel nach Tageszeit hinter dem Kopf der Plan-Seite (Morgenrot, Tag, Abendrot, Nacht mit Sternen). */
-function sky() {
-  const force = new URLSearchParams(location.search).get('sky');
-  const m = force ? { dawn: 400, day: 720, dusk: 1110, night: 1380 }[force] ?? nowMin() : nowMin();
-  const ph = m < 330 || m >= 1260 ? 'night' : m < 480 ? 'dawn' : m < 1020 ? 'day' : 'dusk';
-  let p;
-  if (ph === 'night') p = ((m >= 1260 ? m - 1260 : m + 180) / 510);
-  else p = Math.min(1, Math.max(0, (m - 330) / (1260 - 330)));
-  const x = 56 + p * 36;
-  const y = 58 - Math.sin(Math.PI * p) * 38;
-  let extra = '';
-  if (ph === 'night' || ph === 'dusk' || ph === 'dawn') {
-    const n = ph === 'night' ? 26 : 10;
-    for (let i = 0; i < n; i++) {
-      const sx = (i * 37 + 11) % 100;
-      const sy = (i * 23 + 7) % 58;
-      extra += `<i class="star" style="left:${sx}%;top:${sy}%;--d:${(i % 7) * 0.6}s;--s:${1 + (i % 3)}px"></i>`;
-    }
-  }
-  if (ph === 'day') extra += '<i class="cloud c1"></i><i class="cloud c2"></i><i class="cloud c3"></i>';
-  return `<div class="sky ${ph}" aria-hidden="true">${extra}<i class="orb ${ph === 'night' ? 'moon' : 'sun'}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%"></i></div>`;
 }
 
 /** Kommende Klausuren aus dem Stundenplan (nächste 14 Tage), mit Countdown. */
@@ -732,26 +705,12 @@ function tasks(S) {
     : `<div class="empty"><b>Alles erledigt</b><span>${TCH ? 'Notiere hier, was du für eine Stunde vorbereiten oder korrigieren willst – oder direkt an einer Stunde im Plan.' : 'Neue Hausaufgaben trägst du hier ein – oder direkt an einer Stunde im Plan.'}</span></div>`;
   return `<header class="top">${wordmark()}</header>
     <h1 class="title">Aufgaben</h1>
+    <div class="cols2 tasks-cols"><div class="c2a">
     <button class="btn" data-act="hwNew">${icon('plus')}${TCH ? 'Aufgabe notieren' : 'Hausaufgabe eintragen'}</button>
-    ${list}
-    ${TCH ? '' : studySection(S, blocks)}
-    ${examsCard(blocks)}
-    ${done.length ? `<h4 class="group-label">Erledigt</h4><div class="hw tasks-list">${done.map(hwItem).join('')}</div>` : ''}`;
-}
-
-/** Eine Zeile über dem Stundenplan: was bald fällig ist. */
-function planHint(S, blocks) {
-  const t = today();
-  const open = (S.state?.homework || []).filter((h) => !h.done);
-  const soon = open.filter((h) => h.due <= addDays(t, 1));
-  const ex = blocks.find((b) => b.st === 'exam' && b.d >= t && daysFromToday(b.d) <= 7);
-  const parts = [];
-  const word = (n) => (TCH ? (n === 1 ? 'Aufgabe' : 'Aufgaben') : n === 1 ? 'Hausaufgabe' : 'Hausaufgaben');
-  if (soon.length) parts.push(`<b>${soon.length}</b> ${word(soon.length)} bis morgen`);
-  else if (open.length) parts.push(`<b>${open.length}</b> offene ${word(open.length)}`);
-  if (ex) { const d = daysFromToday(ex.d); parts.push(`Klausur ${esc(ex.sl.replace(/\s+(LK|GK)$/i, ''))} ${d === 0 ? 'heute' : d === 1 ? 'morgen' : `in ${d} Tagen`}`); }
-  if (!parts.length) return '';
-  return `<button class="plan-hint" data-act="tab" data-v="aufgaben"><span>${parts.join(' · ')}</span>${icon('right', 'chev')}</button>`;
+    ${list}</div>
+    <div class="c2b">${TCH ? '' : studySection(S, blocks)}
+    ${examsCard(blocks)}</div>
+    <div class="c2c">${done.length ? `<h4 class="group-label">Erledigt</h4><div class="hw tasks-list">${done.map(hwItem).join('')}</div>` : ''}</div></div>`;
 }
 
 function homeworkCard(S) {
@@ -852,47 +811,37 @@ function coursesPrompt(S) {
 }
 
 /** 1.17: Karte „Jetzt / Als Nächstes“ – nur an Schultagen, solange noch Unterricht kommt. */
-const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} Std` : `${Math.max(1, m)} Min`);
+/** Schlanke Zeile „Jetzt / Danach“ für heute – ohne Countdown (1.20: bewusst schlicht). */
 export function nowCard(blocks) {
   const t = today();
   const n = nowMin();
-  const day = blocks.filter((b) => b.d === t);
-  const act = day.filter((b) => b.st !== 'cancel').sort((a, b) => a.s - b.s);
+  const act = blocks.filter((b) => b.d === t && b.st !== 'cancel').sort((a, b) => a.s - b.s);
   if (!act.length) return '';
   const end = Math.max(...act.map((b) => b.e));
   if (n >= end) return '';
-  const cur = act.find((b) => b.s <= n && b.e > n);
-  const next = act.find((b) => b.s >= (cur ? cur.e : n) && b !== cur) || act.find((b) => b.s > n && b !== cur);
   const short = (b) => esc(b.sl.replace(/\s+(LK|GK)$/i, ''));
-  const where = (b) => [TCH && who(b).length ? esc(who(b).join(', ')) : '', b.ro.length ? `Raum ${esc(b.ro.join(', '))}` : '', b.st === 'change' && b.notes[0] ? esc(b.notes[0]) : ''].filter(Boolean).join(' · ');
-  const idx = (b) => blocks.indexOf(b);
+  const where = (b) => {
+    const note = b.st === 'change' && b.notes[0] ? b.notes[0] : '';
+    return [TCH && who(b).length ? esc(who(b).join(', ')) : '', b.ro.length && !note.startsWith('Raum') ? esc(b.ro.join(', ')) : '', esc(note)].filter(Boolean).join(' · ');
+  };
+  const cell = (b, label, time) => `<button class="nc-cell" data-act="lesson" data-i="${blocks.indexOf(b)}" style="--h:${hue(b.su, b.sl)}">
+      <small>${label}</small><b><i class="subj-dot"></i>${short(b)}</b><span>${[time, where(b)].filter(Boolean).join(' · ')}</span></button>`;
+  const cur = act.find((b) => b.s <= n && b.e > n);
+  const next = act.find((b) => b.s > n);
   let left;
-  if (cur) {
-    const pct = Math.round(((n - cur.s) / (cur.e - cur.s)) * 100);
-    left = `<button class="nc-cell" data-act="lesson" data-i="${idx(cur)}" style="--h:${hue(cur.su, cur.sl)}">
-      <small>Jetzt</small><b><i class="subj-dot"></i>${short(cur)}</b><span>${where(cur) || `${hhmm(cur.s)}–${hhmm(cur.e)}`}</span>
-      <em>noch ${dur(cur.e - n)}</em><span class="nc-bar"><i style="width:${pct}%"></i></span></button>`;
-  } else if (n < act[0].s) {
-    left = `<div class="nc-cell"><small>${n < act[0].s - 180 ? 'Heute' : 'Gleich geht’s los'}</small><b>${hhmm(act[0].s)}</b><span>Unterricht beginnt</span><em>in ${dur(act[0].s - n)}</em></div>`;
-  } else {
-    left = `<div class="nc-cell"><small>Pause</small><b>Frei</b><span>bis ${hhmm(next ? next.s : end)}</span><em>noch ${dur((next ? next.s : end) - n)}</em></div>`;
-  }
-  const right = next
-    ? `<button class="nc-cell" data-act="lesson" data-i="${idx(next)}" style="--h:${hue(next.su, next.sl)}">
-      <small>Als Nächstes</small><b><i class="subj-dot"></i>${short(next)}</b><span>${[`ab ${hhmm(next.s)}`, where(next)].filter(Boolean).join(' · ')}</span></button>`
-    : `<div class="nc-cell"><small>Danach</small><b>Schluss</b><span>um ${hhmm(end)}</span></div>`;
-  const cancels = day.filter((b) => b.st === 'cancel' && b.e > n).length;
-  const foot = [`Schluss heute ${hhmm(end)}`, cancels ? `${cancels} ${cancels === 1 ? 'Ausfall' : 'Ausfälle'} heute` : ''].filter(Boolean).join(' · ');
-  return `<section class="now-card" aria-label="Jetzt und als Nächstes"><div class="nc-row">${left}${right}</div><p class="nc-foot">${foot}</p></section>`;
+  if (cur) left = cell(cur, 'Jetzt', `bis ${hhmm(cur.e)}`);
+  else if (n < act[0].s) left = cell(act[0], 'Zuerst', hhmm(act[0].s));
+  else left = `<div class="nc-cell"><small>Jetzt</small><b>Pause</b><span>bis ${hhmm(next ? next.s : end)}</span></div>`;
+  const after = cur || n >= act[0].s ? next : act[1];
+  const right = after ? cell(after, 'Danach', hhmm(after.s)) : `<div class="nc-cell"><small>Danach</small><b>Schluss</b><span>${hhmm(end)}</span></div>`;
+  return `<section class="now-card slim" aria-label="Jetzt und danach"><div class="nc-row">${left}${right}</div></section>`;
 }
 
 function plan(S) {
   const blocks = S.state?.snapshot?.blocks || [];
-  const name = firstName(S);
   const t = parseDay(today());
-  const view = S.prefs.view || 3;
-  const head = `${sky()}<header class="top">${wordmark()}${liveChip(S)}</header>
-    <p class="greet">${greeting()}${name ? `, ${esc(name)}` : ''}</p>
+  const view = curView(S);
+  const head = `<header class="top">${wordmark()}${liveChip(S)}</header>
     <h1 class="title">${WD_LONG[t.getDay()]}, ${t.getDate()}. <span>${MON[t.getMonth()]}</span></h1>`;
   if (!S.state) {
     return `${head}<div class="hero skel"></div><div class="seg view-seg"></div><div class="cal skel" style="height:360px"></div>`;
@@ -900,19 +849,18 @@ function plan(S) {
   const { days } = visibleDays(S);
   const canPrev = stepDay(S, -1) && stepDay(S, -1) !== days[0];
   const canNext = !!stepDay(S, 1);
-  return `${head}
+  return `<div class="plan-side">${head}
     ${staleBox(S)}
     ${nowCard(blocks)}
     ${coursesPrompt(S)}
-    ${hero(S, blocks)}
-    ${planHint(S, blocks)}
-    <div class="seg view-seg" role="tablist">${[[1, '1 Tag'], [3, '3 Tage'], [5, 'Woche']].map(([k, l]) => `<button role="tab" class="${view === k ? 'on' : ''}" data-act="view" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div>
+    ${hero(S, blocks)}</div>
+    <div class="plan-main"><div class="seg view-seg" role="tablist">${[[1, '1 Tag'], [3, '3 Tage'], [5, 'Woche']].map(([k, l]) => `<button role="tab" class="${view === k ? 'on' : ''}" data-act="view" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div>
     <div class="cal-nav">
       <button class="icon-btn ghost" data-act="step" data-v="-1" aria-label="Zurück" ${canPrev ? '' : 'disabled'}>${icon('left')}</button>
       <b>${rangeLabel(days, view)}</b>
       <button class="icon-btn ghost" data-act="step" data-v="1" aria-label="Weiter" ${canNext ? '' : 'disabled'}>${icon('right')}</button>
     </div>
-    ${calendar(S, blocks, days)}`;
+    ${calendar(S, blocks, days)}</div>`;
 }
 
 // ---------------------------------------------------------------- Noten
@@ -1228,12 +1176,6 @@ function eventIcon(ev) {
   return [icon({ cancel: 'calOff', restore: 'alert', auth: 'key', test: 'send', change: 'swap', exam: 'doc', morning: 'sun', study: 'spark', homework: 'tasks' }[ev.kind] || 'bell'), title];
 }
 
-/** 1.19: Begrüßung nach Tageszeit statt Emoji. */
-function greeting() {
-  const m = nowMin();
-  return m < 300 ? 'Gute Nacht' : m < 660 ? 'Guten Morgen' : m < 1080 ? 'Hallo' : 'Guten Abend';
-}
-
 /** „Freistunden-Rückblick“ – wie ein Jahresrückblick, gezählt seit dem Start von Punktlandung. */
 function statsCard(st) {
   if (!st) return '';
@@ -1340,6 +1282,7 @@ function me(S) {
     </div>
 
     ${staleBox(S)}
+    <div class="cols2 me-cols"><div class="c2a">
     <h4 class="section-title">Mitteilungen</h4>
     <div class="group">
       ${watchRow(S)}
@@ -1361,6 +1304,7 @@ function me(S) {
       ${pushOk ? `<button class="row link" data-act="test" ${S.busy.test ? 'disabled' : ''}><span class="r-ico">${icon('send')}</span><span class="label">Test-Nachricht schicken</span>${icon('right', 'chev')}</button>` : ''}
     </div>
 
+    </div><div class="c2b">
     <h4 class="section-title">Untis</h4>
     <div class="group">
       <div class="row"><span class="r-ico">${icon('school')}</span><span class="label">${esc(acc.schoolName || '')}<small>${esc(acc.user || '')} · ${acc.authKind === 'secret' ? 'mit Schlüssel' : 'mit Passwort'}</small></span></div>
@@ -1401,6 +1345,7 @@ function me(S) {
     </div>
 
     <button class="btn danger" data-act="logout">${icon('out')}Abmelden & Daten löschen</button>
+    </div></div>
     <p class="fine center">Mit ${'<span class="heart">♥</span>'} gebaut für alle, die gern ausschlafen.</p>`;
 }
 
