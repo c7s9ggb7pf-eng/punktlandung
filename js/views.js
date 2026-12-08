@@ -21,16 +21,28 @@ export const firstName = (S) => {
 
 // ============================================================ Einrichtung
 
-function steps(S) {
-  const order = ['school', 'login', 'push', 'done'];
-  const i = Math.max(0, order.indexOf(S.ob.step));
-  return `<div class="steps" aria-hidden="true">${order.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
+/** 1.18: Fortschritt als Flugroute – der Markenpunkt fliegt von Station zu Station. */
+export const OB_STEPS = [['school', 'Schule'], ['login', 'Anmelden'], ['courses', 'Kurse'], ['push', 'Mitteilungen']];
+function route(S) {
+  const n = OB_STEPS.length;
+  const i = Math.max(0, OB_STEPS.findIndex(([k]) => k === S.ob.step));
+  const pct = (i / (n - 1)) * 100;
+  const from = S.ob._pct ?? pct;
+  S.ob._pct = pct;
+  return `<div class="route" role="progressbar" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${i + 1}" aria-label="Schritt ${i + 1} von ${n}: ${OB_STEPS[i][1]}">
+    <div class="route-top"><span>Schritt ${i + 1}/${n}</span><b>${OB_STEPS[i][1]}</b></div>
+    <div class="route-line" style="--from:${from}%;--to:${pct}%">
+      <i class="route-fill"></i>
+      ${OB_STEPS.map((_, k) => `<span class="route-stop ${k < i ? 'done' : k === i ? 'on' : ''}" style="left:${(k / (n - 1)) * 100}%"></span>`).join('')}
+      <span class="route-dot"></span>
+    </div>
+  </div>`;
 }
 
 function obHead(S, back = true) {
   return `<header class="ob-head">
-    ${back ? `<button class="icon-btn" data-act="obBack" aria-label="Zurück">${icon('left')}</button>` : '<span></span>'}
-    ${steps(S)}
+    ${back ? `<button class="icon-btn" data-act="obBack" aria-label="Zurück">${icon('left')}</button>` : '<span class="icon-btn ghost"></span>'}
+    ${route(S)}
     <span class="icon-btn ghost"></span>
   </header>`;
 }
@@ -83,28 +95,45 @@ function install(S) {
   </section>`;
 }
 
+const OB_PLAN = [
+  ['school', 'Schule finden', 'Direkt aus der Untis-Schulsuche'],
+  ['key', 'Mit Untis anmelden', 'Dein normaler Untis-Zugang'],
+  ['grade', 'Kurse wählen', 'Nur deine Kurse, keine fremden'],
+  ['bell', 'Mitteilungen erlauben', 'Damit du Ausfälle sofort erfährst'],
+];
+function obPlan() {
+  return `<div class="ob-plan"><div class="ob-plan-head"><span>Dein Weg</span><span>ca. 1 Minute</span></div>
+    ${OB_PLAN.map(([ic, t, sub], i) => `<div class="ob-plan-row" style="--i:${i}"><span class="ob-plan-ico">${icon(ic)}</span><span><b>${t}</b><small>${sub}</small></span><em>${i + 1}</em></div>`).join('')}
+  </div>`;
+}
+const markHit = (text, q) => {
+  const words = q.trim().split(/\s+/).filter((w) => w.length >= 3).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!words.length) return esc(text);
+  return esc(text).replace(new RegExp(`(${words.map((w) => esc(w)).join('|')})`, 'gi'), '<mark>$1</mark>');
+};
+
 export function schoolResults(S) {
   const o = S.ob;
-  if (o.searching && !o.results.length) return '<div class="hint-row"><span class="spin"></span>Suche …</div>';
+  if (o.searching && !o.results.length) return '<div class="hint-row"><span class="spin"></span>Suche bei Untis …</div>';
   if (o.searchError) return `<div class="hint-row err">${esc(o.searchError)}</div>`;
   if (o.tooMany) return '<div class="hint-row">Zu viele Treffer – schreib noch den Ort dazu.</div>';
-  if (o.query.trim().length < 3) return '<div class="hint-row">Tippe mindestens 3 Buchstaben, z. B. „Gymnasium Musterstadt“.</div>';
+  if (o.query.trim().length < 3) return obPlan();
   if (!o.results.length) return '<div class="hint-row">Nichts gefunden. Probier’s mit dem Ort oder einem Teil des Namens.</div>';
-  return o.results.map((s, i) => `
-    <button class="school" data-act="pickSchool" data-i="${i}">
+  return `<p class="results-count">${o.results.length} ${o.results.length === 1 ? 'Schule' : 'Schulen'} gefunden</p>` + o.results.map((s, i) => `
+    <button class="school" data-act="pickSchool" data-i="${i}" style="--i:${i}">
       <span class="school-ico">${icon('school')}</span>
-      <span class="school-txt"><b>${esc(s.name)}</b><small>${esc(s.address)}</small></span>
+      <span class="school-txt"><b>${markHit(s.name, o.query)}</b><small>${markHit(s.address, o.query)}</small></span>
       ${icon('right', 'chev')}
     </button>`).join('');
 }
 
 function school(S) {
-  return `<section class="ob">
+  return `<section class="ob ob-step">
     ${obHead(S)}
     <h1>Deine <em>Schule?</em></h1>
-    <p class="lead">Wir suchen sie direkt bei Untis.</p>
+    <p class="lead">Such nach dem Namen oder dem Ort. Wir holen sie direkt bei Untis.</p>
     <label class="search">${icon('search')}
-      <input class="input" data-in="schoolq" type="search" placeholder="Name oder Ort deiner Schule" autocomplete="off"
+      <input class="input" data-in="schoolq" type="search" placeholder="z. B. Gymnasium Musterstadt" autocomplete="off"
         autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(S.ob.query)}" aria-label="Schule suchen">
     </label>
     <div id="results" class="results">${schoolResults(S)}</div>
@@ -115,27 +144,41 @@ function login(S) {
   const o = S.ob;
   const secret = o.mode === 'secret';
   const d = S.ob.draft || {};
-  return `<section class="ob">
+  return `<section class="ob ob-step">
     ${obHead(S)}
     <h1>Bei <em>Untis</em> anmelden.</h1>
-    <button class="school-chip" data-act="changeSchool">${icon('school')}<span>${esc(o.school?.name || '')}</span><u>ändern</u></button>
+    <button class="ticket" data-act="changeSchool" aria-label="Schule ändern">
+      <span class="ticket-ico">${icon('school')}</span>
+      <span class="ticket-txt"><small>Deine Schule</small><b>${esc(o.school?.name || '')}</b>${o.school?.address ? `<em>${esc(o.school.address)}</em>` : ''}</span>
+      <u>ändern</u>
+    </button>
     <div class="seg" role="tablist">
-      <button role="tab" class="${!secret ? 'on' : ''}" data-act="mode" data-v="password">Passwort</button>
-      <button role="tab" class="${secret ? 'on' : ''}" data-act="mode" data-v="secret">Untis-Schlüssel</button>
+      <button role="tab" class="${!secret ? 'on' : ''}" data-act="mode" data-v="password">Mit Passwort</button>
+      <button role="tab" class="${secret ? 'on' : ''}" data-act="mode" data-v="secret">Mit Untis-Schlüssel</button>
     </div>
     <form class="form" data-submit="connect" autocomplete="on">
       <label class="field"><span>Benutzername</span>
-        <input class="input" name="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(d.user || '')}">
+        <input class="input" name="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(d.user || '')}" placeholder="wie in der Untis-App">
       </label>
       ${secret ? `
       <label class="field"><span>Schlüssel</span>
-        <input class="input mono" name="secret" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required placeholder="z. B. ABCD EFGH IJKL MNOP">
+        <input class="input mono" name="secret" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required placeholder="ABCD EFGH IJKL MNOP">
       </label>
-      <p class="hint">Steht in WebUntis unter <b>Profil → Freigaben</b> bei „Untis Mobile“ → <b>Anzeigen</b>. Gut, wenn deine Schule einen anderen Login nutzt (z. B. IServ oder Microsoft).</p>` : `
+      <details class="help" open><summary>${icon('info')}So findest du deinen Schlüssel</summary>
+        <ol class="help-steps">
+          <li><span>Öffne <b>webuntis.com</b> im Browser und melde dich wie gewohnt an.</span></li>
+          <li><span>Tippe auf dein <b>Profil</b> und dann auf <b>Freigaben</b>.</span></li>
+          <li><span>Bei „Untis Mobile“ auf <b>Anzeigen</b> tippen. Dort stehen Benutzername und Schlüssel – beides hier eintragen.</span></li>
+        </ol>
+      </details>` : `
       <label class="field"><span>Passwort</span>
         <span class="pw"><input class="input" name="password" type="password" autocomplete="current-password" required value="${esc(S.ob.pw || '')}">
         <button type="button" class="eye" data-act="togglePw" aria-label="Passwort zeigen">${icon('eye')}</button></span>
-      </label>`}
+      </label>
+      <details class="help"><summary>${icon('info')}Welche Daten brauche ich?</summary>
+        <p>Dieselben wie in der <b>Untis-App</b> oder auf <b>webuntis.com</b> – meist hast du sie von deiner Schule bekommen.</p>
+        <p>Meldest du dich bei Untis über <b>IServ, Microsoft oder Google</b> an? Dann nimm oben <b>„Mit Untis-Schlüssel“</b>.</p>
+      </details>`}
       ${o.error ? `<p class="err" role="alert">${esc(o.error)}</p>` : ''}
       <div class="privacy">${icon('lock')}<span>Wird verschlüsselt gespeichert und nur genutzt, um für dich nach Ausfällen zu schauen. Abmelden löscht alles.</span></div>
       <button class="btn" type="submit" ${o.busy ? 'disabled' : ''}>${o.busy ? '<span class="spin"></span>Verbinde mit Untis …' : 'Verbinden'}</button>
@@ -143,10 +186,54 @@ function login(S) {
   </section>`;
 }
 
+/** 1.18: Kurswahl direkt beim Einrichten. */
+function coursesStep(S) {
+  const all = courseOptions(S);
+  const on = new Set(S.cs || []);
+  const groups = [
+    ['Aus deinem Stundenplan', all.filter((c) => c.mine && !c.ag)],
+    ['AGs & schulweite Angebote', all.filter((c) => c.ag)],
+    ['Weitere Kurse deiner Stufe', all.filter((c) => !c.mine && !c.ag)],
+  ].filter(([, list]) => list.length);
+  const n = on.size;
+  return `<section class="ob ob-step ob-courses">
+    ${obHead(S, false)}
+    <h1>Deine <em>Kurse.</em></h1>
+    <p class="lead">Untis zeigt oft auch Kurse, die du gar nicht hast. Tipp an, was nicht zu dir gehört – dann bekommst du nur für deine Kurse Mitteilungen.</p>
+    ${groups.map(([title, list]) => `<h4 class="group-label">${title}</h4>
+      <div class="cgrid">${list.map((c, i) => `<button class="cchip ${on.has(c.su) ? 'on' : ''}" data-act="obCourse" data-v="${esc(c.su)}" aria-pressed="${on.has(c.su)}" style="--h:${hue(c.su, c.sl)};--i:${i}">
+        <i class="subj-dot"></i><span><b>${esc(c.sl)}</b><small>${esc([c.su !== c.sl ? c.su.replace(/\s+/g, ' ') : '', (c.slots || []).slice(0, 2).join(', ')].filter(Boolean).join(' · ') || ' ')}</small></span>
+        <span class="cchip-check">${icon('check')}</span></button>`).join('')}</div>`).join('')}
+    <div class="ob-foot">
+      <button class="btn" data-act="obCoursesSave" ${n && !S.busy.courses ? '' : 'disabled'}>${S.busy.courses ? '<span class="spin"></span>Wird gespeichert …' : `${n} ${n === 1 ? 'Kurs' : 'Kurse'} übernehmen`}</button>
+      <button class="btn link" data-act="obCoursesSkip">Später auswählen</button>
+    </div>
+  </section>`;
+}
+
+/** Beispiel-Mitteilungen mit den echten Fächern (falls schon geladen). */
+function sampleNotes(S) {
+  const blocks = S.state?.snapshot?.blocks || [];
+  const t = today();
+  const cancel = blocks.find((b) => b.st === 'cancel' && b.d >= t);
+  const subj = cancel?.sl || blocks.find((b) => b.d >= t)?.sl || 'Mathe';
+  const nd = blocks.find((b) => b.d > t && b.st !== 'cancel')?.d;
+  const day = nd ? blocks.filter((b) => b.d === nd && b.st !== 'cancel') : [];
+  const morning = day.length
+    ? `Start ${hhmm(day[0].s)} mit ${day[0].sl}${day[0].ro.length ? ' in ' + day[0].ro[0] : ''} · Schluss ${hhmm(Math.max(...day.map((b) => b.e)))}`
+    : 'Start 07:50 mit Deutsch · Schluss 13:15';
+  return [
+    cancel ? [`🎉 ${cancel.sl} fällt aus`, `${dayWord(cancel.d)} · ${hhmm(cancel.s)}–${hhmm(cancel.e)}${cancel.info ? ' · ' + cancel.info : ''}`, 'jetzt']
+      : [`😴 Ausschlafen! ${subj} fällt aus`, 'Morgen · 1.–2. Stunde · Dein Tag startet erst um 09:55', 'jetzt'],
+    [day.length && day[0].s >= 540 ? `😴 Heute erst um ${hhmm(day[0].s)}` : '☀️ Heute alles nach Plan', morning, '6:45'],
+  ];
+}
+
 function pushStep(S) {
   const o = S.ob;
   const can = pushSupported();
-  return `<section class="ob">
+  const [n1, n2] = sampleNotes(S);
+  return `<section class="ob ob-step">
     ${obHead(S, false)}
     <h1>Sofort <em>Bescheid</em> wissen.</h1>
     <p class="lead">${can
@@ -157,34 +244,59 @@ function pushStep(S) {
     <div class="lock" aria-hidden="true">
       <div class="lock-time">07:12</div>
       <div class="lock-date">${esc(dateLong(today()))}</div>
-      ${mockNote('😴 Ausschlafen! Mathe fällt aus', 'Morgen · 1.–2. Stunde · Dein Tag startet erst um 09:55', 'jetzt', 'drop')}
+      <div class="stack">
+        ${mockNote(esc(n1[0]), esc(n1[1]), n1[2], 'n1')}
+        ${mockNote(esc(n2[0]), esc(n2[1]), n2[2], 'n2')}
+      </div>
     </div>
+    <ul class="perks">
+      <li>${icon('bell')}<span><b>Ausfälle & Vertretungen</b> – sofort, wenn Untis sie einträgt</span></li>
+      <li>${icon('clock')}<span><b>Morgens um 6:45</b> – dein Tag auf einen Blick</span></li>
+      <li>${icon('spark')}<span><b>Vor Klausuren</b> – Erinnerung am Vorabend</span></li>
+    </ul>
     <div class="grow"></div>
     ${o.error ? `<p class="err" role="alert">${esc(o.error)}</p>` : ''}
-    ${can ? `<button class="btn" data-act="allowPush" ${o.busy ? 'disabled' : ''}>${o.busy ? '<span class="spin"></span>Einen Moment …' : 'Mitteilungen erlauben'}</button>
+    ${can ? `<button class="btn" data-act="allowPush" ${o.busy ? 'disabled' : ''}>${o.busy ? '<span class="spin"></span>Einen Moment …' : `${icon('bell')}Mitteilungen erlauben`}</button>
     <button class="btn link" data-act="skipPush">Später</button>` : '<button class="btn" data-act="skipPush">Weiter</button>'}
   </section>`;
 }
 
+/** 1.18: Abschluss als Bordkarte mit echten Daten. */
 function done(S) {
   const st = S.state;
+  const acc = st?.account || {};
   const blocks = st?.snapshot?.blocks || [];
   const t = today();
   const n = nowMin();
-  const upcoming = blocks.filter((b) => b.st === 'cancel' && (b.d > t || (b.d === t && b.e > n))).length;
-  const summary = upcoming
-    ? `Gerade ${upcoming === 1 ? 'ist schon 1 Ausfall' : `sind schon ${upcoming} Ausfälle`} in den nächsten zwei Wochen eingetragen.`
-    : 'Gerade fällt nichts aus – du hörst von uns, sobald sich das ändert.';
+  const future = (b) => b.d > t || (b.d === t && b.e > n);
+  const cancels = blocks.filter((b) => b.st === 'cancel' && future(b));
+  const nextCancel = cancels[0];
+  const nextLesson = blocks.find((b) => b.st !== 'cancel' && (b.d > t || (b.d === t && b.s > n)));
+  const nCourses = coursesChosen(S) ? acc.settings.courses.length : null;
+  const push = !!st?.device?.push;
+  const cell = (k, v, sub = '') => `<div class="pass-cell"><small>${k}</small><b>${v}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
   return `<section class="ob ob-done">
-    <div class="landing" aria-hidden="true"><span class="ball"></span><span class="strip"></span></div>
+    <div class="landing" aria-hidden="true"><span class="ring"></span><span class="ball">${icon('check')}</span><span class="strip"></span></div>
     <h1>Startklar<em>.</em></h1>
-    <p class="lead">Punktlandung schaut ab jetzt tagsüber alle 2 Minuten für dich bei Untis nach. ${summary}</p>
-    <label class="field"><span>Wie dürfen wir dich nennen?</span>
-      <input class="input" data-in="nick" value="${esc(S.prefs.nick || S.ob.nameGuess || '')}" placeholder="Dein Vorname" autocomplete="given-name" maxlength="24">
-    </label>
+    <p class="lead">Ab jetzt schaut Punktlandung tagsüber alle 2 Minuten für dich bei Untis nach.</p>
+    <div class="pass">
+      <div class="pass-top"><span>Bordkarte</span><span class="pass-live"><i></i>Live</span></div>
+      <label class="pass-name"><small>Wie dürfen wir dich nennen?</small>
+        <input data-in="nick" value="${esc(S.prefs.nick || S.ob.nameGuess || '')}" placeholder="Dein Vorname" autocomplete="given-name" maxlength="24"></label>
+      <div class="pass-grid">
+        ${cell('Schule', esc(acc.schoolName || '–'))}
+        ${cell('Stufe', esc(acc.className || '–'))}
+        ${cell('Nächste Stunde', nextLesson ? `${esc(nextLesson.sl.replace(/\s+(LK|GK)$/i, ''))}` : '–', nextLesson ? `${esc(dayWord(nextLesson.d))} · ${hhmm(nextLesson.s)}${nextLesson.ro.length ? ' · ' + esc(nextLesson.ro[0]) : ''}` : '')}
+        ${cell('Nächster Ausfall', nextCancel ? esc(nextCancel.sl.replace(/\s+(LK|GK)$/i, '')) : 'Keiner in Sicht', nextCancel ? `${esc(dayWord(nextCancel.d))} · ${hhmm(nextCancel.s)}${cancels.length > 1 ? ` · +${cancels.length - 1} weitere` : ''}` : 'Wir sagen sofort Bescheid')}
+        ${cell('Kurse', nCourses != null ? String(nCourses) : 'alle', nCourses != null ? 'ausgewählt' : 'später unter „Ich“')}
+        ${cell('Mitteilungen', push ? 'An' : 'Aus', push ? 'auf diesem Handy' : 'später unter „Ich“')}
+      </div>
+      <div class="pass-tear" aria-hidden="true"></div>
+      <div class="pass-stub"><span class="pass-code" aria-hidden="true"></span><span>Gute Landung!</span></div>
+    </div>
     <div class="grow"></div>
     <button class="btn" data-act="finish">Zum Stundenplan</button>
-    ${S.state?.device?.push ? `<button class="btn soft" data-act="test" ${S.busy.test ? 'disabled' : ''}>${icon('send')}Test-Nachricht schicken</button>` : ''}
+    ${push ? `<button class="btn soft" data-act="test" ${S.busy.test ? 'disabled' : ''}>${icon('send')}Test-Nachricht schicken</button>` : ''}
   </section>`;
 }
 
@@ -193,6 +305,7 @@ export function onboarding(S) {
     case 'install': return install(S);
     case 'school': return school(S);
     case 'login': return login(S);
+    case 'courses': return coursesStep(S);
     case 'push': return pushStep(S);
     case 'done': return done(S);
     default: return welcome();

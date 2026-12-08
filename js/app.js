@@ -318,6 +318,12 @@ function stepCal(dir) {
   render();
 }
 
+/** Nach Anmeldung/Kurswahl: Mitteilungen fragen – oder direkt fertig, wenn sie schon erlaubt sind. */
+async function obToPush() {
+  S.ob.step = pushSupported() && permission() === 'granted' ? 'done' : 'push';
+  if (S.ob.step === 'done') await actions.allowPush(null, true);
+}
+
 /** Noch keine Kurse gewählt → einmal pro Start das Auswahl-Blatt zeigen. */
 function askCoursesOnce() {
   if (S.demo || S._askedCourses || V.coursesChosen(S) || !V.courseOptions(S).length || document.querySelector('.sheet')) return;
@@ -722,8 +728,12 @@ const actions = {
       setState(r.state);
       S.ob.nameGuess = guessName(r.state, user);
       S.ob.busy = false;
-      S.ob.step = pushSupported() && permission() === 'granted' ? 'done' : 'push';
-      if (S.ob.step === 'done') await actions.allowPush(null, true);
+      if (V.courseOptions(S).length && !V.coursesChosen(S)) {
+        S.cs = V.defaultCourses(S);
+        S.ob.step = 'courses';
+      } else {
+        await obToPush();
+      }
       render();
     } catch (e) {
       S.ob.busy = false;
@@ -750,6 +760,44 @@ const actions = {
     if (!quiet) render();
   },
   skipPush() { S.ob.step = 'done'; render(); },
+  // 1.18: Kurswahl als Schritt der Einrichtung
+  obCourse(el) {
+    const su = el.dataset.v;
+    const on = !S.cs.includes(su);
+    S.cs = on ? [...S.cs, su] : S.cs.filter((x) => x !== su);
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-pressed', String(on));
+    haptic(5);
+    const btn = root.querySelector('[data-act="obCoursesSave"]');
+    if (btn) {
+      btn.disabled = !S.cs.length;
+      btn.textContent = `${S.cs.length} ${S.cs.length === 1 ? 'Kurs' : 'Kurse'} übernehmen`;
+    }
+  },
+  async obCoursesSave() {
+    if (S.busy.courses || !S.cs?.length) return;
+    const chosen = V.courseOptions(S).filter((c) => S.cs.includes(c.su));
+    S.busy.courses = true;
+    render();
+    try {
+      const r = await api('settings', { settings: { courses: S.cs } }, { timeout: 60000 });
+      setState(r.state);
+      G.syncSubjects(S.grades, chosen.filter((c) => !c.ag));
+      saveGrades();
+      S.busy.courses = false;
+      haptic(12);
+      await obToPush();
+    } catch (e) {
+      S.busy.courses = false;
+      toast(e.message);
+    }
+    render();
+  },
+  async obCoursesSkip() {
+    S._askedCourses = true;
+    await obToPush();
+    render();
+  },
   finish() {
     const nick = root.querySelector('[data-in="nick"]')?.value.trim();
     if (nick) savePrefs({ nick });
