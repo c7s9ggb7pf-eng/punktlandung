@@ -1575,7 +1575,7 @@ const actions = {
   // ---------- Hausaufgaben ----------
   hwNew(el) {
     const subject = el?.dataset.subject || '';
-    S.hw = { id: null, subject, su: el?.dataset.su || '', text: '', remind: 'eve', from: el?.dataset.from || null,
+    S.hw = { id: null, subject, su: el?.dataset.su || '', text: el?.dataset.text || '', remind: 'eve', from: el?.dataset.from || null,
       due: subject ? V.nextLessonDay(S, subject, el?.dataset.from || null) : addDays(today(), 1) };
     openSheet(V.hwSheet(S, S.hw));
     setTimeout(() => document.querySelector('.hw-input')?.focus(), 350);

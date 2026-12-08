@@ -34,7 +34,7 @@ export function demoState() {
   const tomorrow = wd >= 1 && wd <= 4 ? addDays(t, 1) : next(1);
   const set = (b, patch) => b && Object.assign(b, patch);
   set(find(tomorrow, 1), { st: 'cancel', info: 'Lehrkraft krank' });
-  set(find(next(2), 5), { st: 'cancel', info: 'Aufgaben auf Moodle' });
+  set(find(next(2), 5), { st: 'cancel', info: 'EVA: Arbeitsblatt Kapitel 4 auf Moodle bearbeiten' });
   set(find(next(6), 5), { st: 'cancel' });
   set(find(wd >= 1 && wd <= 5 ? t : next(1), 3), { st: 'change', ro: ['B12'], notes: ['Raum B12 statt ' + (find(wd >= 1 && wd <= 5 ? t : next(1), 3)?.ro[0] || 'A12')] });
   set(find(next(4), 5), { st: 'exam', lt: 'Klausur Q2.1' });

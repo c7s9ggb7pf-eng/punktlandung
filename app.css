@@ -1037,8 +1037,6 @@ html.scrolled body::after { opacity: 1; }
   box-shadow: 0 6px 20px -8px rgba(0,0,0,.35), 0 0 0 1px var(--line); }
 .pull.show { opacity: 1; }
 .pull.ready { color: var(--accent-ink, #fff); background: var(--accent); }
-.today-line { margin: -2px 0 6px; font-size: 14px; color: var(--text-2); }
-.today-line b { color: var(--text); font-weight: 750; }
 
 /* ---------- 1.8: Lernen für Klausuren ---------- */
 .study { margin: 18px 0 6px; padding: 12px 12px 10px; border-radius: 22px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
@@ -1386,3 +1384,25 @@ label.up input[type=file], label.up-row input[type=file] { position: absolute; i
 .rep-opt span { display: grid; gap: 2px; }
 .rep-opt small { color: var(--text-2); font-size: 13px; }
 .rep-opt:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* 1.17: Jetzt / Als Nächstes */
+.now-card { margin: 12px 0 14px; padding: 12px; border-radius: 22px; background: var(--card); box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .12); }
+.nc-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nc-cell { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 12px 13px; border: 0; border-radius: 16px; text-align: left; color: var(--text); font: inherit; background: var(--card-2); }
+button.nc-cell { cursor: pointer; background: color-mix(in oklab, oklch(var(--subj-l) var(--subj-c) var(--h)) 16%, var(--card-2)); }
+button.nc-cell:active { transform: scale(.98); }
+.nc-cell small { font: 650 10px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+.nc-cell b { display: flex; align-items: center; gap: 7px; font: 750 18px/1.15 var(--display); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-cell b .subj-dot { width: 12px; height: 12px; border-radius: 4px; }
+.nc-cell span { font-size: 13px; line-height: 1.3; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.nc-cell em { margin-top: 4px; font: 700 13px/1 var(--mono); font-style: normal; color: var(--accent); }
+.nc-bar { display: block; height: 5px; margin-top: 6px; border-radius: 99px; background: rgba(127, 127, 127, .22); overflow: hidden; }
+.nc-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--g1), var(--g2)); }
+.nc-foot { margin: 9px 4px 0; font-size: 12.5px; color: var(--text-2); }
+
+/* 1.17: EVA-Aufgabe */
+.eva-box { display: grid; gap: 8px; margin: 12px 0 4px; padding: 13px 14px; border-radius: 16px; background: color-mix(in oklab, var(--g2) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--g2) 30%, transparent); }
+.eva-box small { font: 650 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.eva-box p { margin: 0; font-size: 15px; line-height: 1.45; }
+.eva-box .btn { margin: 2px 0 0; font-size: 15px; white-space: nowrap; }
+.eva-done { font-size: 13.5px; color: var(--text-2); }
