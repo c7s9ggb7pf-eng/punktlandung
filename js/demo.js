@@ -12,7 +12,13 @@ const WEEK = [
   [['BI', 'Biologie', 'N1', 'KRA', 1], ['E', 'Englisch LK', 'A12', 'MÜL', 3], ['M', 'Mathematik', 'B03', 'SCH', 5]],
 ];
 
-export function demoState() {
+// 1.19: Lehrkraft-Demo (?demo=lehrer): eigener Plan mit Klassen statt Lehrkräften.
+const CLASSES = ['Q2', '7b', 'EF', '9a', 'Q1', '5c'];
+function asTeacher(blocks) {
+  blocks.forEach((b, i) => { b.kl = [CLASSES[(i * 5 + b.s) % CLASSES.length]]; b.te = ['BER']; });
+}
+
+export function demoState(teacher = false) {
   const t = today();
   const wd = weekday(t);
   const mon = addDays(t, wd === 0 ? 1 : wd === 6 ? 2 : 1 - wd);
@@ -38,7 +44,21 @@ export function demoState() {
   set(find(next(6), 5), { st: 'cancel' });
   set(find(wd >= 1 && wd <= 5 ? t : next(1), 3), { st: 'change', ro: ['B12'], notes: ['Raum B12 statt ' + (find(wd >= 1 && wd <= 5 ? t : next(1), 3)?.ro[0] || 'A12')] });
   set(find(next(4), 5), { st: 'exam', lt: 'Klausur Q2.1' });
-  return demoBuild(blocks, mon, tomorrow, next);
+  if (teacher) {
+    asTeacher(blocks);
+    set(find(tomorrow, 1), { info: undefined, notes: ['Du wirst vertreten von KRA'] });
+    set(find(next(1), 7) || find(next(2), 7), { st: 'change', notes: ['Vertretung für SCH'] });
+  }
+  const st = demoBuild(blocks, mon, tomorrow, next);
+  if (teacher) {
+    Object.assign(st.account, { name: 'Frau Berger', user: 'berger', className: null, teacher: true, settings: { restore: true } });
+    st.homework = [];
+    st.events = [
+      { id: 3, kind: 'change', title: '🔀 Vertretung für dich: Mathematik 9a', body: 'Morgen · 7.–8. Std. · 13:45–15:15 · Vertretung für SCH', date: tomorrow, at: new Date(Date.now() - 20 * 60000).toISOString(), sent: 1 },
+      ...st.events.slice(0, 1).map((e) => ({ ...e, title: e.title.replace(/^😴 Ausschlafen! (.*) fällt aus$/, '🗓️ $1 entfällt') })),
+    ];
+  }
+  return st;
 }
 
 function demoBuild(blocks, mon, tomorrow, next) {

@@ -161,7 +161,7 @@ function cardsMode(s, L) {
   }
   const order = cardOrder(s, L.onlyOpen);
   if (!order.length) {
-    return `<div class="learn-done"><b>🎉 Alle ${cards.length} Karten gewusst!</b><span>Stark.${LN.hasPath(s) ? ' Weiter geht’s auf der Lernseite.' : ' Üb sie kurz vor der Klausur noch einmal.'}</span>
+    return `<div class="learn-done"><b>Alle ${cards.length} Karten gewusst!</b><span>Stark.${LN.hasPath(s) ? ' Weiter geht’s auf der Lernseite.' : ' Üb sie kurz vor der Klausur noch einmal.'}</span>
       <button class="btn soft" data-act="cardsReset">Von vorn üben</button></div>`;
   }
   const pos = Math.min(L.ci, order.length - 1);

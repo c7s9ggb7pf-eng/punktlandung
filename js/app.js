@@ -34,6 +34,18 @@ window.__pl = S; // für die Fehlersuche
 
 // ---------- Darstellung ----------
 let lastKey = '';
+// 1.19: weicher Wechsel zwischen den Tabs (View Transitions), Richtung nach Tab-Reihenfolge.
+const TAB_ORDER = ['plan', 'noten', 'aufgaben', 'ich'];
+function slide(from, to, fn) {
+  const a = TAB_ORDER.indexOf(from);
+  const b = TAB_ORDER.indexOf(to);
+  if (!document.startViewTransition || a < 0 || b < 0 || a === b || matchMedia('(prefers-reduced-motion: reduce)').matches) return fn();
+  document.documentElement.dataset.dir = b > a ? 'fwd' : 'back';
+  S._vt = true;
+  const vt = document.startViewTransition(() => { fn(); S._vt = false; });
+  vt.finished.finally(() => { delete document.documentElement.dataset.dir; });
+}
+
 function render() {
   const key = S.screen === 'ob' ? 'ob:' + S.ob.step : S.screen === 'main' ? 'main:' + S.tab : S.screen;
   const changed = key !== lastKey;
@@ -45,7 +57,7 @@ function render() {
   if (S.screen === 'main' && S.tab === 'noten') ensureSubjects();
   root.innerHTML = S.screen === 'ob' ? V.onboarding(S) : S.screen === 'main' ? V.main(S)
     : S.screen === 'learn' ? LN.learnPage(S, S.study?.sets?.find((x) => x.id === S.lp?.id)) : V.loading();
-  root.classList.toggle('enter', changed);
+  root.classList.toggle('enter', changed && !S._vt);
   root.classList.toggle('day-enter', !changed && !!S._dayChanged);
   S._dayChanged = false;
   if (changed) {
@@ -326,7 +338,7 @@ async function obToPush() {
 
 /** Noch keine Kurse gewählt → einmal pro Start das Auswahl-Blatt zeigen. */
 function askCoursesOnce() {
-  if (S.demo || S._askedCourses || V.coursesChosen(S) || !V.courseOptions(S).length || document.querySelector('.sheet')) return;
+  if (S.demo || S._askedCourses || S.state?.account?.teacher || V.coursesChosen(S) || !V.courseOptions(S).length || document.querySelector('.sheet')) return;
   S._askedCourses = true;
   setTimeout(() => { if (S.screen === 'main' && !document.querySelector('.sheet')) actions.openCourses(); }, 600);
 }
@@ -566,12 +578,12 @@ function pollStudy() {
     for (const x of S.study.sets) {
       if (was.has(x.id) && x.status !== 'working') {
         haptic(15);
-        toast(x.status === 'ready' ? `Deine Lernaufgaben zu ${x.material?.topic || x.subject} sind fertig 🎉 – tippe auf „Lernen starten“.` : x.error || 'Lernhilfe ging schief.', 4200);
+        toast(x.status === 'ready' ? `Deine Lernaufgaben zu ${x.material?.topic || x.subject} sind fertig – tippe auf „Lernen starten“.` : x.error || 'Lernhilfe ging schief.', 4200);
       }
       if (wasPrep.has(x.id) && x.prepStatus !== 'working') {
         haptic(15);
         if (x.prepStatus === 'ready') {
-          toast(`Lernzettel und ${x.plan?.days?.length || ''} Tagesübungen sind fertig 🎉`, 3800);
+          toast(`Lernzettel und ${x.plan?.days?.length || ''} Tagesübungen sind fertig`, 3800);
           if (S._studyOpen === x.id) { S.learn.mode = 'today'; refreshSetSheet(); }
         } else toast(x.prepError || 'Lernplan ging schief.', 4000);
       }
@@ -728,7 +740,7 @@ const actions = {
       setState(r.state);
       S.ob.nameGuess = guessName(r.state, user);
       S.ob.busy = false;
-      if (V.courseOptions(S).length && !V.coursesChosen(S)) {
+      if (V.courseOptions(S).length && !V.coursesChosen(S) && !S.state?.account?.teacher) {
         S.cs = V.defaultCourses(S);
         S.ob.step = 'courses';
       } else {
@@ -807,11 +819,12 @@ const actions = {
     askCoursesOnce();
   },
   tab(el) {
+    const from = S.tab;
     S.tab = el.dataset.v;
     loadStudy(); // auch, um zu wissen, ob die KI eingerichtet ist (Chat-Knopf)
     if (S.tab === 'noten') ensureSubjects();
     haptic(5);
-    render();
+    slide(from, S.tab, render);
   },
   day(el) {
     S.day = el.dataset.v;
@@ -1037,7 +1050,7 @@ const actions = {
       const plan = PL.planOf(set);
       const all = plan.days.every((d) => plan.done[d.date]);
       if (all) setTimeout(() => confetti({ y: 0.5, count: 120 }), 150);
-      toast(all ? 'Alles geschafft – du bist bereit! 🎯' : 'Stark! Morgen geht es weiter.', 3000);
+      toast(all ? 'Alles geschafft – du bist bereit.' : 'Stark! Morgen geht es weiter.', 3000);
     }
     if (S.demo || local) return;
     try { setStudy(await api('studyDay', { id: set.id, date, done })); } catch (e) { toast(e.message); }
@@ -1317,7 +1330,7 @@ const actions = {
   async lpSubmit() {
     lpSavePath({ submitted: new Date().toISOString() });
     setTimeout(() => confetti({ y: 0.5, count: 110 }), 100);
-    toast('Abgegeben – stark gemacht! 💪');
+    toast('Abgegeben – stark gemacht.');
     // Übungstag abhaken, sonst käme trotz Abgabe die Push-Erinnerung
     const set = lpSet();
     const date = today();
@@ -1503,7 +1516,7 @@ const actions = {
     const b = S.state?.snapshot?.blocks?.[Number(el.dataset.i)];
     if (!b) return;
     openSheet(V.lessonSheet(b, S.state?.homework));
-    if (b.st === 'cancel' && b.d >= today()) setTimeout(() => confetti({ y: 0.55, count: 70 }), 250);
+    if (b.st === 'cancel' && b.d >= today() && !S.state?.account?.teacher) setTimeout(() => confetti({ y: 0.55, count: 70 }), 250);
   },
   closeSheet() { closeSheet(); },
   refresh() { refresh(false); },
@@ -1538,7 +1551,7 @@ const actions = {
       await api('subscribe', { subscription: sub, platform: platform() });
       localStorage.setItem('pl.subSync', String(Date.now()));
       await loadState();
-      toast('Mitteilungen sind an 🎉');
+      toast('Mitteilungen sind an.');
     } catch (e) {
       toast(e.message, 4200);
     }
@@ -1860,9 +1873,10 @@ async function boot() {
   }
   if (demo) {
     S.demo = true;
-    S.state = demoState();
+    const teacherDemo = new URLSearchParams(location.search).get('demo') === 'lehrer';
+    S.state = demoState(teacherDemo);
     S.grades = demoGrades(S.state);
-    S.prefs = { ...S.prefs, nick: S.prefs.nick || 'Emil' };
+    S.prefs = { ...S.prefs, nick: teacherDemo ? 'Frau Berger' : S.prefs.nick || 'Emil' };
     S.screen = 'main';
     render();
     return;

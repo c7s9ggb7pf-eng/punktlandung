@@ -1527,3 +1527,93 @@ button.nc-cell:active { transform: scale(.98); }
 .landing .strip { left: calc(50% - 110px); width: 220px; height: 14px; border-radius: 7px; overflow: hidden; transform-origin: center; animation: strip .6s var(--ease) both; }
 .landing .strip::after { content: ''; position: absolute; left: 14px; right: 14px; top: 6px; height: 2px; background: repeating-linear-gradient(90deg, var(--bg) 0 12px, transparent 12px 22px); opacity: .9; }
 @keyframes strip { from { transform: scaleX(.2); opacity: 0; } }
+
+/* =====================================================================
+   1.19 – ruhigerer, erwachsener Stil
+   Stunden als getönte Kacheln mit Farbkante, dunkle Ausfall-Karte,
+   Symbole statt Emojis, feste Zahlenbreite, weiche Tab-Wechsel.
+   ===================================================================== */
+:root { --tile-l: 29%; --tile-c: .045; --tile-ink: 93%; --tile-sub: 76%; --bar-l: 70%; --hero-bg: #1C1E27; }
+:root[data-theme="light"] { --tile-l: 95.5%; --tile-c: .03; --tile-ink: 30%; --tile-sub: 47%; --bar-l: 60%; --hero-bg: #15161C; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --tile-l: 95.5%; --tile-c: .03; --tile-ink: 30%; --tile-sub: 47%; --bar-l: 60%; --hero-bg: #15161C; }
+}
+body { font-variant-numeric: tabular-nums; }
+
+/* Stunden-Kacheln */
+.ls {
+  color: oklch(var(--tile-ink) .06 var(--h));
+  background: oklch(var(--tile-l) var(--tile-c) var(--h));
+  box-shadow: inset 3px 0 0 oklch(var(--bar-l) .15 var(--h)), inset 0 0 0 1px oklch(var(--bar-l) .12 var(--h) / .16);
+  padding: 6px 5px 6px 8px; border-radius: 10px;
+}
+.ls-s { font-weight: 700; font-size: 13px; letter-spacing: -.015em; }
+.ls-m { color: oklch(var(--tile-sub) .07 var(--h)); opacity: 1; }
+.ls-bd { background: oklch(var(--bar-l) .15 var(--h) / .16); color: oklch(var(--tile-ink) .1 var(--h)); }
+.ls-prog { background: oklch(var(--bar-l) .15 var(--h)); height: 2.5px; }
+.ls.cur { outline: 2px solid oklch(var(--bar-l) .15 var(--h)); outline-offset: 1.5px; }
+.ls-now { background: oklch(var(--bar-l) .15 var(--h)); color: #fff; }
+.cal.v5 .ls { padding-left: 5px; border-radius: 8px; }
+.ls.cancel .ls-m { color: var(--text-3); }
+.ls.cancel .ls-bd { transform: none; box-shadow: none; }
+.ls.exam .ls-bd { background: var(--text); color: var(--bg); }
+
+/* Ausfall-Karte: dunkel und edel, Akzent nur als Licht */
+.hero {
+  background:
+    radial-gradient(120% 130% at 100% 0%, color-mix(in oklab, var(--g2) 42%, transparent) 0%, transparent 58%),
+    radial-gradient(80% 90% at 0% 100%, color-mix(in oklab, var(--g1) 22%, transparent) 0%, transparent 70%),
+    var(--hero-bg);
+  box-shadow: 0 20px 40px -22px rgba(8, 10, 30, .6), inset 0 0 0 1px rgba(255, 255, 255, .07);
+}
+.hero::after { border-color: rgba(255, 255, 255, .05); }
+.hero small { color: color-mix(in oklab, var(--g1) 55%, #fff); opacity: 1; letter-spacing: .14em; }
+.hero b { font-size: 26px; font-stretch: 90%; letter-spacing: -.025em; margin-top: 8px; }
+.hero p { color: rgba(255, 255, 255, .72); opacity: 1; }
+.hero-cd, .hero-chip { background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); color: #fff; }
+.hero.calm { background: var(--card); }
+.hero.calm small { color: var(--text-3); }
+.hero.calm p { color: var(--text-2); }
+.hero.calm .hero-chip { box-shadow: none; }
+
+/* Leere Zustände und Verlauf mit Symbolen */
+.empty-ico { width: 58px; height: 58px; margin: 0 auto 14px; border-radius: 18px; display: grid; place-items: center; background: var(--card-2); color: var(--text-2); font-size: 0; }
+.empty-ico .ico { width: 27px; height: 27px; }
+.event .emo { color: var(--text-2); font-size: 0; }
+.event .emo .ico { width: 22px; height: 22px; }
+.event.cancel .emo { color: var(--accent); }
+.event.restore .emo, .event.auth .emo { color: var(--coral); }
+
+/* Schrift: Zahlen und Überschriften */
+.greet { letter-spacing: .01em; }
+.title { letter-spacing: -.04em; }
+.abi-txt b, .ring-val, .subj .avg { font-variant-numeric: tabular-nums; }
+
+/* Weicher Wechsel zwischen den Tabs */
+.tabbar { view-transition-name: tabbar; }
+::view-transition-group(root) { animation-duration: .32s; animation-timing-function: var(--ease); }
+::view-transition-old(root) { animation: .22s ease-in both vtOut; }
+::view-transition-new(root) { animation: .34s var(--ease) both vtIn; }
+:root[data-dir="back"]::view-transition-old(root) { animation-name: vtOutBack; }
+:root[data-dir="back"]::view-transition-new(root) { animation-name: vtInBack; }
+@keyframes vtOut { to { opacity: 0; transform: translateX(-28px); } }
+@keyframes vtIn { from { opacity: 0; transform: translateX(36px); } }
+@keyframes vtOutBack { to { opacity: 0; transform: translateX(28px); } }
+@keyframes vtInBack { from { opacity: 0; transform: translateX(-36px); } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-old(root), ::view-transition-new(root) { animation: none; } }
+
+/* Startbild: der Punkt landet auf dem Schriftzug */
+.boot .wordmark { animation: bootIn .6s var(--ease) both; }
+.boot .wm-dot { animation: bootDrop .9s .25s var(--ease) both; box-shadow: 0 0 24px color-mix(in oklab, var(--accent) 55%, transparent); }
+@keyframes bootIn { from { opacity: 0; transform: translateY(6px); } }
+@keyframes bootDrop {
+  0% { transform: translate(-1.4em, -1.6em) scale(.5); opacity: 0; }
+  60% { transform: none; opacity: 1; }
+  75% { transform: scale(1.25, .7); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .boot .wordmark, .boot .wm-dot { animation: none; } }
+
+/* Profil: Name und Schule dürfen zweizeilig sein */
+.pr-txt b, .pr-txt small { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pr-class b { font-size: 15px; }

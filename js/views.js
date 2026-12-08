@@ -76,7 +76,7 @@ function welcome() {
     <h1>Du weißt es <em>zuerst.</em></h1>
     <p class="lead">Fällt eine Stunde aus, landet die Nachricht sofort auf deinem Handy – bevor es jemand in die Klassengruppe schreibt.</p>
     <button class="btn" data-act="start">Los geht’s</button>
-    <p class="fine">Für alle Schulen mit WebUntis · kein offizielles Untis-Produkt</p>
+    <p class="fine">Für Schüler:innen und Lehrkräfte an allen Schulen mit WebUntis · kein offizielles Untis-Produkt</p>
   </section>`;
 }
 
@@ -274,6 +274,8 @@ function done(S) {
   const nextLesson = blocks.find((b) => b.st !== 'cancel' && (b.d > t || (b.d === t && b.s > n)));
   const nCourses = coursesChosen(S) ? acc.settings.courses.length : null;
   const push = !!st?.device?.push;
+  TCH = !!acc.teacher;
+  const week = blocks.filter((b) => b.st !== 'cancel' && b.d >= t && b.d <= addDays(t, 6)).reduce((s, b) => s + (b.ks?.length || 1), 0);
   const cell = (k, v, sub = '') => `<div class="pass-cell"><small>${k}</small><b>${v}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
   return `<section class="ob ob-done">
     <div class="landing" aria-hidden="true"><span class="ring"></span><span class="ball">${icon('check')}</span><span class="strip"></span></div>
@@ -285,10 +287,10 @@ function done(S) {
         <input data-in="nick" value="${esc(S.prefs.nick || S.ob.nameGuess || '')}" placeholder="Dein Vorname" autocomplete="given-name" maxlength="24"></label>
       <div class="pass-grid">
         ${cell('Schule', esc(acc.schoolName || '–'))}
-        ${cell('Stufe', esc(acc.className || '–'))}
+        ${TCH ? cell('Rolle', 'Lehrkraft') : cell('Stufe', esc(acc.className || '–'))}
         ${cell('Nächste Stunde', nextLesson ? `${esc(nextLesson.sl.replace(/\s+(LK|GK)$/i, ''))}` : '–', nextLesson ? `${esc(dayWord(nextLesson.d))} · ${hhmm(nextLesson.s)}${nextLesson.ro.length ? ' · ' + esc(nextLesson.ro[0]) : ''}` : '')}
         ${cell('Nächster Ausfall', nextCancel ? esc(nextCancel.sl.replace(/\s+(LK|GK)$/i, '')) : 'Keiner in Sicht', nextCancel ? `${esc(dayWord(nextCancel.d))} · ${hhmm(nextCancel.s)}${cancels.length > 1 ? ` · +${cancels.length - 1} weitere` : ''}` : 'Wir sagen sofort Bescheid')}
-        ${cell('Kurse', nCourses != null ? String(nCourses) : 'alle', nCourses != null ? 'ausgewählt' : 'später unter „Ich“')}
+        ${TCH ? cell('Stunden', String(week), 'in den nächsten 7 Tagen') : cell('Kurse', nCourses != null ? String(nCourses) : 'alle', nCourses != null ? 'ausgewählt' : 'später unter „Ich“')}
         ${cell('Mitteilungen', push ? 'An' : 'Aus', push ? 'auf diesem Handy' : 'später unter „Ich“')}
       </div>
       <div class="pass-tear" aria-hidden="true"></div>
@@ -459,14 +461,14 @@ function hero(S, blocks) {
   const chip = free ? `<span class="hero-chip">Diese Woche ${free} ${free === 1 ? 'Stunde' : 'Stunden'} frei</span>` : '';
   if (acc?.status === 'auth_failed') {
     return `<section class="hero bad" data-act="relogin" role="button">
-      <small>Untis</small><b>🔑 Anmeldung erneuern</b><p>Untis lässt Punktlandung gerade nicht rein. Tippe hier, um dich neu anzumelden.</p></section>`;
+      <small>Untis</small><b>Anmeldung erneuern</b><p>Untis lässt Punktlandung gerade nicht rein. Tippe hier, um dich neu anzumelden.</p></section>`;
   }
   const next = blocks.find((b) => !isPast(b, t, n) && b.st === 'cancel' && daysFromToday(b.d) <= 7);
   if (!next) {
     const wd = weekday(t);
     const weekend = (wd === 6 || wd === 0 || (wd === 5 && n > 15 * 60)) && !blocks.some((b) => b.d === t && !isPast(b, t, n));
     return `<section class="hero calm">
-      <small>Nächste 7 Tage</small><b>${weekend ? '🛋️ Schönes Wochenende' : '✅ Alles nach Plan'}</b>
+      <small>Nächste 7 Tage</small><b>${weekend ? 'Schönes Wochenende' : 'Alles nach Plan'}</b>
       <p>${weekend ? 'Du hörst von uns, sobald sich etwas ändert.' : 'Gerade fällt nichts aus – du erfährst es sofort, wenn doch.'}</p>${chip}</section>`;
   }
   const day = blocks.filter((b) => b.d === next.d);
@@ -475,16 +477,16 @@ function hero(S, blocks) {
   let title;
   let sub;
   if (!active.length) {
-    title = `🥳 ${boardDay(next.d)[0].toUpperCase() + boardDay(next.d).slice(1)} komplett frei`;
+    title = `${boardDay(next.d)[0].toUpperCase() + boardDay(next.d).slice(1)} komplett frei`;
     sub = `Alle ${units(day)} Stunden fallen aus`;
   } else {
     const first = Math.min(...active.map((b) => b.s));
     const last = Math.max(...active.map((b) => b.e));
     const names = [...new Set(cancels.map((b) => b.sl))].join(', ');
     const period = cancels.length === 1 && next.p ? ` · ${fmtPeriod(next.p, true)}` : '';
-    if (cancels.every((b) => b.e <= first)) title = `😴 Ausschlafen bis ${hhmm(first)}`;
-    else if (cancels.every((b) => b.s >= last)) title = `🏃 Schluss schon um ${hhmm(last)}`;
-    else title = `🎉 ${cancels.length > 1 ? `${units(cancels)} Stunden fallen aus` : `${next.sl} fällt aus`}`;
+    if (cancels.every((b) => b.e <= first)) title = `Ausschlafen bis ${hhmm(first)}`;
+    else if (cancels.every((b) => b.s >= last)) title = `Schluss schon um ${hhmm(last)}`;
+    else title = `${cancels.length > 1 ? `${units(cancels)} Stunden fallen aus` : `${next.sl} fällt aus`}`;
     sub = `${names}${period} fällt aus${next.info ? ' · ' + next.info : next.rep ? ' · dafür ' + next.rep.split(' · ')[0] : ''}`;
   }
   return `<section class="hero" data-act="day" data-v="${next.d}" role="button">
@@ -538,15 +540,21 @@ export const evaTask = (b) => (b.info || '').split(' · ').map((x) => x.replace(
   .filter((x) => x && !/^(EVA|Entfall|entfällt|Lehrkraft fehlt)$/i.test(x)).join(' · ');
 
 let HW_OPEN = [];
+/** 1.19: Lehrkraft? Wird beim Zeichnen gesetzt (main/onboarding). */
+let TCH = false;
+const who = (b) => (TCH ? (b.kl.length <= 3 ? b.kl : []) : b.te);
 function lessonBlock(b, i, view, top, h, lane, n, t, nm) {
   const now = b.d === t && b.s <= nm && b.e > nm;
   const past = !now && isPast(b, t, nm);
   const roomOnly = b.st === 'change' && b.notes.some((x) => x.startsWith('Raum')) && !b.notes.some((x) => x.startsWith('Vertretung'));
-  const badgeTxt = isEva(b) ? 'EVA' : b.st === 'change' && roomOnly ? (view === 5 ? 'Raum' : 'Raum neu') : BADGE[b.st]?.[view === 5 ? 1 : 0];
+  const covering = TCH && b.notes.some((x) => x.startsWith('Vertretung für'));
+  const badgeTxt = isEva(b) ? 'EVA' : covering ? (view === 5 ? 'Vertr.' : 'Vertretung') : b.st === 'change' && roomOnly ? (view === 5 ? 'Raum' : 'Raum neu') : BADGE[b.st]?.[view === 5 ? 1 : 0];
   const room = b.ro.join(', ');
   let inner = `<span class="ls-s">${esc(shortName(b, view))}</span>`;
   if (view === 1) {
-    inner += `<span class="ls-m">${b.p ? esc(fmtPeriod(b.p, true)) + ' · ' : ''}${hhmm(b.s)}–${hhmm(b.e)}${room ? ' · ' + esc(room) : ''}${b.te.length ? ' · ' + esc(b.te.join(', ')) : ''}</span>`;
+    inner += `<span class="ls-m">${b.p ? esc(fmtPeriod(b.p, true)) + ' · ' : ''}${hhmm(b.s)}–${hhmm(b.e)}${room ? ' · ' + esc(room) : ''}${who(b).length ? ' · ' + esc(who(b).join(', ')) : ''}</span>`;
+  } else if (TCH && who(b).length) {
+    inner += `<span class="ls-m">${esc(who(b).join(', '))}${room ? ' · ' + esc(room) : ''}</span>`;
   } else if (room) {
     inner += `<span class="ls-m">${esc(room)}${view === 3 && b.te.length && h > 56 ? ' · ' + esc(b.te.join(', ')) : ''}</span>`;
   }
@@ -571,7 +579,7 @@ function calendar(S, blocks, days) {
   const vis = blocks.map((b, i) => ({ b, i })).filter(({ b }) => days.includes(b.d));
   const ref = vis.length ? vis.map((x) => x.b) : blocks;
   if (!ref.length) {
-    return `<div class="empty"><div class="empty-ico">🎈</div><b>Kein Unterricht</b><span>In diesem Zeitraum steht nichts im Plan.</span></div>`;
+    return `<div class="empty"><div class="empty-ico">${icon('calOff')}</div><b>Kein Unterricht</b><span>In diesem Zeitraum steht nichts im Plan.</span></div>`;
   }
   const start = Math.floor((Math.min(...ref.map((b) => b.s)) - 5) / 15) * 15;
   const end = Math.max(...ref.map((b) => b.e)) + 5;
@@ -721,12 +729,12 @@ function tasks(S) {
   const done = all.filter((h) => h.done);
   const list = groups.length
     ? groups.map(([label, l]) => `<h4 class="group-label ${label === 'Überfällig' ? 'warn' : ''}">${label} · ${l.length}</h4><div class="hw tasks-list">${l.map(hwItem).join('')}</div>`).join('')
-    : `<div class="empty"><b>Alles erledigt</b><span>Neue Hausaufgaben trägst du hier ein – oder direkt an einer Stunde im Plan.</span></div>`;
+    : `<div class="empty"><b>Alles erledigt</b><span>${TCH ? 'Notiere hier, was du für eine Stunde vorbereiten oder korrigieren willst – oder direkt an einer Stunde im Plan.' : 'Neue Hausaufgaben trägst du hier ein – oder direkt an einer Stunde im Plan.'}</span></div>`;
   return `<header class="top">${wordmark()}</header>
     <h1 class="title">Aufgaben</h1>
-    <button class="btn" data-act="hwNew">${icon('plus')}Hausaufgabe eintragen</button>
+    <button class="btn" data-act="hwNew">${icon('plus')}${TCH ? 'Aufgabe notieren' : 'Hausaufgabe eintragen'}</button>
     ${list}
-    ${studySection(S, blocks)}
+    ${TCH ? '' : studySection(S, blocks)}
     ${examsCard(blocks)}
     ${done.length ? `<h4 class="group-label">Erledigt</h4><div class="hw tasks-list">${done.map(hwItem).join('')}</div>` : ''}`;
 }
@@ -738,8 +746,9 @@ function planHint(S, blocks) {
   const soon = open.filter((h) => h.due <= addDays(t, 1));
   const ex = blocks.find((b) => b.st === 'exam' && b.d >= t && daysFromToday(b.d) <= 7);
   const parts = [];
-  if (soon.length) parts.push(`<b>${soon.length}</b> ${soon.length === 1 ? 'Hausaufgabe' : 'Hausaufgaben'} bis morgen`);
-  else if (open.length) parts.push(`<b>${open.length}</b> offene ${open.length === 1 ? 'Hausaufgabe' : 'Hausaufgaben'}`);
+  const word = (n) => (TCH ? (n === 1 ? 'Aufgabe' : 'Aufgaben') : n === 1 ? 'Hausaufgabe' : 'Hausaufgaben');
+  if (soon.length) parts.push(`<b>${soon.length}</b> ${word(soon.length)} bis morgen`);
+  else if (open.length) parts.push(`<b>${open.length}</b> offene ${word(open.length)}`);
   if (ex) { const d = daysFromToday(ex.d); parts.push(`Klausur ${esc(ex.sl.replace(/\s+(LK|GK)$/i, ''))} ${d === 0 ? 'heute' : d === 1 ? 'morgen' : `in ${d} Tagen`}`); }
   if (!parts.length) return '';
   return `<button class="plan-hint" data-act="tab" data-v="aufgaben"><span>${parts.join(' · ')}</span>${icon('right', 'chev')}</button>`;
@@ -836,7 +845,7 @@ export function coursesSheet(S, sel) {
 }
 
 function coursesPrompt(S) {
-  if (coursesChosen(S) || !courseOptions(S).length) return '';
+  if (TCH || coursesChosen(S) || !courseOptions(S).length) return '';
   return `<button class="course-prompt" data-act="openCourses">
     <span><b>Welche Kurse hast du?</b><small>Damit fremde Kurse und AGs nicht als Ausfall auftauchen.</small></span>
     <em>Auswählen</em></button>`;
@@ -855,7 +864,7 @@ export function nowCard(blocks) {
   const cur = act.find((b) => b.s <= n && b.e > n);
   const next = act.find((b) => b.s >= (cur ? cur.e : n) && b !== cur) || act.find((b) => b.s > n && b !== cur);
   const short = (b) => esc(b.sl.replace(/\s+(LK|GK)$/i, ''));
-  const where = (b) => [b.ro.length ? `Raum ${esc(b.ro.join(', '))}` : '', b.st === 'change' && b.notes[0] ? esc(b.notes[0]) : ''].filter(Boolean).join(' · ');
+  const where = (b) => [TCH && who(b).length ? esc(who(b).join(', ')) : '', b.ro.length ? `Raum ${esc(b.ro.join(', '))}` : '', b.st === 'change' && b.notes[0] ? esc(b.notes[0]) : ''].filter(Boolean).join(' · ');
   const idx = (b) => blocks.indexOf(b);
   let left;
   if (cur) {
@@ -866,12 +875,12 @@ export function nowCard(blocks) {
   } else if (n < act[0].s) {
     left = `<div class="nc-cell"><small>${n < act[0].s - 180 ? 'Heute' : 'Gleich geht’s los'}</small><b>${hhmm(act[0].s)}</b><span>Unterricht beginnt</span><em>in ${dur(act[0].s - n)}</em></div>`;
   } else {
-    left = `<div class="nc-cell"><small>Pause</small><b>☕ Frei</b><span>bis ${hhmm(next ? next.s : end)}</span><em>noch ${dur((next ? next.s : end) - n)}</em></div>`;
+    left = `<div class="nc-cell"><small>Pause</small><b>Frei</b><span>bis ${hhmm(next ? next.s : end)}</span><em>noch ${dur((next ? next.s : end) - n)}</em></div>`;
   }
   const right = next
     ? `<button class="nc-cell" data-act="lesson" data-i="${idx(next)}" style="--h:${hue(next.su, next.sl)}">
       <small>Als Nächstes</small><b><i class="subj-dot"></i>${short(next)}</b><span>${[`ab ${hhmm(next.s)}`, where(next)].filter(Boolean).join(' · ')}</span></button>`
-    : `<div class="nc-cell"><small>Danach</small><b>🏁 Schluss</b><span>um ${hhmm(end)}</span></div>`;
+    : `<div class="nc-cell"><small>Danach</small><b>Schluss</b><span>um ${hhmm(end)}</span></div>`;
   const cancels = day.filter((b) => b.st === 'cancel' && b.e > n).length;
   const foot = [`Schluss heute ${hhmm(end)}`, cancels ? `${cancels} ${cancels === 1 ? 'Ausfall' : 'Ausfälle'} heute` : ''].filter(Boolean).join(' · ');
   return `<section class="now-card" aria-label="Jetzt und als Nächstes"><div class="nc-row">${left}${right}</div><p class="nc-foot">${foot}</p></section>`;
@@ -883,7 +892,7 @@ function plan(S) {
   const t = parseDay(today());
   const view = S.prefs.view || 3;
   const head = `${sky()}<header class="top">${wordmark()}${liveChip(S)}</header>
-    <p class="greet">${name ? `Hey ${esc(name)} 👋` : 'Hey 👋'}</p>
+    <p class="greet">${greeting()}${name ? `, ${esc(name)}` : ''}</p>
     <h1 class="title">${WD_LONG[t.getDay()]}, ${t.getDate()}. <span>${MON[t.getMonth()]}</span></h1>`;
   if (!S.state) {
     return `${head}<div class="hero skel"></div><div class="seg view-seg"></div><div class="cal skel" style="height:360px"></div>`;
@@ -968,13 +977,13 @@ function goalCard(G, blocks) {
   let big;
   let small;
   if (g.done) {
-    big = g.reached ? `🎯 <b>${fmt1(target)}</b> hast du sicher.` : `Für ${fmt1(target)} reicht es leider nicht mehr.`;
+    big = g.reached ? `<b>${fmt1(target)}</b> hast du sicher.` : `Für ${fmt1(target)} reicht es leider nicht mehr.`;
     small = 'Alles ist eingetragen.';
   } else if (g.x == null) {
     big = `${fmt1(target)} ist selbst mit 15 Punkten überall nicht mehr drin.`;
     small = `Maximal möglich: ${g.best} von ${g.need} nötigen Punkten. Probier ein anderes Ziel.`;
   } else if (g.safe) {
-    big = `🎉 Für die <b>${fmt1(target)}</b> bist du schon auf Kurs – selbst mit wenig Punkten.`;
+    big = `Für die <b>${fmt1(target)}</b> bist du schon auf Kurs – selbst mit wenig Punkten.`;
     small = 'Hochrechnung mit deinen bisherigen Noten.';
   } else {
     big = `Du brauchst im Schnitt <b class="goal-x ${tone(g.x)}">${g.x} Punkte</b> <span style="white-space:nowrap">(${noteOf(g.x)})</span>`;
@@ -1046,7 +1055,7 @@ function noten(S) {
   const head = `<header class="top">${wordmark()}<button class="live" data-act="abiYear" aria-label="Abiturjahr ändern"><span>Abi ${G.abiYear} · NRW</span></button></header>
     <h1 class="title">Noten</h1>`;
   if (!G.subjects.length) {
-    return `${head}<div class="empty big"><div class="empty-ico">📚</div><b>Noch keine Fächer</b>
+    return `${head}<div class="empty big"><div class="empty-ico">${icon('book')}</div><b>Noch keine Fächer</b>
       <span>Sobald dein Stundenplan geladen ist, übernehmen wir deine Fächer automatisch. Du kannst sie auch selbst anlegen.</span>
       <button class="btn" data-act="addSubject">Fach hinzufügen</button></div>`;
   }
@@ -1215,9 +1224,14 @@ export function newSubjectSheet(A = { name: '', q1: true }) {
 // ---------------------------------------------------------------- Verlauf
 
 function eventIcon(ev) {
-  const m = /^(\p{Extended_Pictographic}️?)\s*/u.exec(ev.title || '');
-  if (m) return [m[1], ev.title.slice(m[0].length)];
-  return [{ cancel: '🎉', restore: '⚠️', auth: '🔑', test: '🎯', change: '🔀', exam: '📝', morning: '☀️' }[ev.kind] || '🔔', ev.title];
+  const title = String(ev.title || '').replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '');
+  return [icon({ cancel: 'calOff', restore: 'alert', auth: 'key', test: 'send', change: 'swap', exam: 'doc', morning: 'sun', study: 'spark', homework: 'tasks' }[ev.kind] || 'bell'), title];
+}
+
+/** 1.19: Begrüßung nach Tageszeit statt Emoji. */
+function greeting() {
+  const m = nowMin();
+  return m < 300 ? 'Gute Nacht' : m < 660 ? 'Guten Morgen' : m < 1080 ? 'Hallo' : 'Guten Abend';
 }
 
 /** „Freistunden-Rückblick“ – wie ein Jahresrückblick, gezählt seit dem Start von Punktlandung. */
@@ -1248,7 +1262,7 @@ function history(S) {
   const events = S.state?.events || [];
   let body;
   if (!events.length) {
-    body = `<div class="empty big"><div class="empty-ico">📭</div><b>Noch ruhig hier.</b><span>Sobald etwas ausfällt, steht es hier – und auf deinem Sperrbildschirm.</span></div>`;
+    body = `<div class="empty big"><div class="empty-ico">${icon('inbox')}</div><b>Noch ruhig hier.</b><span>Sobald etwas ausfällt, steht es hier – und auf deinem Sperrbildschirm.</span></div>`;
   } else {
     const groups = new Map();
     for (const ev of events) {
@@ -1322,7 +1336,7 @@ function me(S) {
     <div class="profile">
       <span class="avatar">${esc(initials)}</span>
       <span class="pr-txt"><b>${esc(name)}</b><small>${esc(acc.schoolName || '')}</small></span>
-      ${acc.className ? `<span class="pr-class"><small>Klasse</small><b>${esc(acc.className)}</b></span>` : ''}
+      ${acc.teacher ? '<span class="pr-class"><small>Rolle</small><b>Lehrkraft</b></span>' : acc.className ? `<span class="pr-class"><small>Klasse</small><b>${esc(acc.className)}</b></span>` : ''}
     </div>
 
     ${staleBox(S)}
@@ -1339,8 +1353,11 @@ function me(S) {
         <input type="checkbox" class="switch" data-act="toggleSetting" data-k="preview" ${set.preview !== false ? 'checked' : ''}></label>
       <label class="row"><span class="label">Klausur-Erinnerung<small>Am Vorabend um 17 Uhr, mit Raum und Uhrzeit</small></span>
         <input type="checkbox" class="switch" data-act="toggleSetting" data-k="exams" ${set.exams !== false ? 'checked' : ''}></label>
-      <label class="row"><span class="label">Raum- & Lehrerwechsel melden<small>Wenn sich Raum oder Lehrkraft ändert</small></span>
-        <input type="checkbox" class="switch" data-act="toggleSetting" data-k="changes" ${set.changes === true ? 'checked' : ''}></label>
+      ${acc.teacher
+        ? `<label class="row"><span class="label">Vertretungen & Raumwechsel<small>Wenn du jemanden vertreten sollst, eine Stunde dazukommt oder sich ein Raum ändert</small></span>
+        <input type="checkbox" class="switch" data-act="toggleSetting" data-k="changes" ${set.changes !== false ? 'checked' : ''}></label>`
+        : `<label class="row"><span class="label">Raum- & Lehrerwechsel melden<small>Wenn sich Raum oder Lehrkraft ändert</small></span>
+        <input type="checkbox" class="switch" data-act="toggleSetting" data-k="changes" ${set.changes === true ? 'checked' : ''}></label>`}
       ${pushOk ? `<button class="row link" data-act="test" ${S.busy.test ? 'disabled' : ''}><span class="r-ico">${icon('send')}</span><span class="label">Test-Nachricht schicken</span>${icon('right', 'chev')}</button>` : ''}
     </div>
 
@@ -1391,8 +1408,9 @@ export function main(S) {
   const tab = S.tab;
   const t = today();
   const dueSoon = (S.state?.homework || []).filter((h) => !h.done && h.due <= addDays(t, 1)).length;
-  const content = tab === 'aufgaben' ? tasks(S) : tab === 'ich' || tab === 'verlauf' ? me(S) : tab === 'noten' ? noten(S) : plan(S);
-  const tabs = [['plan', 'plan', 'Plan'], ['noten', 'grade', 'Noten'], ['aufgaben', 'tasks', 'Aufgaben'], ['ich', 'user', 'Ich']];
+  TCH = !!S.state?.account?.teacher;
+  const content = tab === 'aufgaben' ? tasks(S) : tab === 'ich' || tab === 'verlauf' ? me(S) : tab === 'noten' && !TCH ? noten(S) : plan(S);
+  const tabs = [['plan', 'plan', 'Plan'], ['noten', 'grade', 'Noten'], ['aufgaben', 'tasks', 'Aufgaben'], ['ich', 'user', 'Ich']].filter(([k]) => !(TCH && k === 'noten'));
   return `<main class="screen screen-${tab}">${content}</main>
     ${S.study?.ai ? chatFab() : ''}
     <nav class="tabbar" aria-label="Bereiche">${tabs.map(([k, ic, label]) => `
@@ -1406,7 +1424,7 @@ export function lessonSheet(b, hw = []) {
   const rows = [
     ['Zeit', `${b.p ? esc(fmtPeriod(b.p)) + '<br>' : ''}${hhmm(b.s)}–${hhmm(b.e)} Uhr`],
     b.ro.length ? ['Raum', esc(b.ro.join(', '))] : null,
-    b.te.length ? ['Lehrkraft', esc(b.te.join(', '))] : null,
+    b.te.length && !TCH ? ['Lehrkraft', esc(b.te.join(', '))] : null,
     b.kl.length ? [b.kl.length > 1 ? 'Klassen' : 'Klasse/Kurs', esc(b.kl.length > 6 ? b.kl.slice(0, 5).join(', ') + ` und ${b.kl.length - 5} weitere` : b.kl.join(', '))] : null,
     b.lt ? ['Stundentext', esc(b.lt)] : null,
     ...b.notes.map((x) => ['Änderung', esc(x)]),
@@ -1431,7 +1449,7 @@ export function lessonSheet(b, hw = []) {
     ${(hw || []).filter((h) => h.subject === b.sl && h.due === b.d).map((h) => `<button class="hw-due ${h.done ? 'done' : ''}" data-act="hwEdit" data-v="${esc(h.id)}"><small>Hausaufgabe für diese Stunde</small>${esc(h.text)}</button>`).join('')}
     ${b.st === 'exam' && b.d >= today() ? `<button class="btn" data-act="studyNew" data-subject="${esc(b.sl)}" data-su="${esc(b.su)}" data-date="${b.d}">${icon('spark')}Material hochladen & lernen</button>` : ''}
     ${b.st === 'exam' && b.d > today() ? `<button class="btn soft" data-act="examStudy" data-i="${esc(b.ks[0])}">${icon('bell')}Lern-Erinnerung 3 Tage vorher</button>` : ''}
-    <button class="btn ${(b.st === 'exam' && b.d > today()) || eva ? 'soft' : ''}" data-act="hwNew" ${hwData}>${icon('plus')}Hausaufgabe eintragen</button>
+    <button class="btn ${(b.st === 'exam' && b.d > today()) || eva ? 'soft' : ''}" data-act="hwNew" ${hwData}>${icon('plus')}${TCH ? 'Aufgabe notieren' : 'Hausaufgabe eintragen'}</button>
     ${b.st === 'cancel' && b.d >= today() ? `<button class="btn soft" data-act="shareCancel" data-i="${esc(b.ks[0])}">${icon('share')}Ausfall teilen</button>` : ''}
     <button class="btn soft" data-act="closeSheet">Schließen</button>
     <button class="btn link" data-act="reportOpen" data-i="${esc(b.ks[0])}">Stimmt nicht mit Untis überein?</button>
