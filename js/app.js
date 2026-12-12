@@ -2,8 +2,10 @@
 import {
   store, api, ApiError, idbGet, enablePush, currentSubscription, pushSupported, permission, platform, isIOS, isStandalone,
   today, nowMin, dayWord,
-  addDays, parseDay,
+  addDays, parseDay, setWriteHook, touch as touchSync,
 } from './lib.js';
+import * as SY from './sync.js';
+import * as AC from './accounts.js';
 import * as V from './views.js';
 import { toast, flushToast, confetti, openSheet, updateSheet, closeSheet, haptic, icon, runFlaps, resetFlaps, flapTo } from './ui.js';
 import { demoState, demoGrades } from './demo.js';
@@ -177,6 +179,7 @@ function savePrefs(patch) {
 function setState(st) {
   S.state = st;
   store.state = st;
+  if (st?.account && !S.demo) AC.remember(st.account, V.firstName(S) || st.account.user); // 1.22: Konten-Liste
   logExams(st);
   updateBadge();
 }
@@ -222,11 +225,43 @@ async function loadState({ fromFocus = false } = {}) {
     const st = await api('state');
     setState(st);
     if (S.screen === 'main') render();
+    runSync();
     const last = st.account?.lastCheckAt ? Date.parse(st.account.lastCheckAt) : 0;
     if (fromFocus && Date.now() - last > 4 * 60_000 && st.account?.status !== 'auth_failed') refresh(true);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) logoutLocal('Bitte melde dich neu an.');
   }
+}
+
+// ---------- 1.22: Sync & mehrere Konten ----------
+/** Nach dem Abgleich: neu geladene Daten übernehmen und ggf. nach den Noten fragen. */
+function onSynced(r) {
+  if (!r) return;
+  if (r.changed?.size) {
+    if (r.changed.has('grades')) S.grades = store.grades || G.empty();
+    if (r.changed.has('prefs')) { S.prefs = store.prefs; applyPrefs(); }
+    if (S.screen === 'main' && !document.querySelector('.sheet')) render();
+  }
+  if (r.conflict && !document.querySelector('.sheet')) {
+    S.syncConflict = r.conflict;
+    openSheet(V.syncConflictSheet(r.conflict));
+  }
+}
+async function runSync() {
+  if (S.demo || !store.token) return;
+  onSynced(await SY.syncNow().catch(() => null));
+}
+/** Zu einem anderen Konto auf diesem Gerät wechseln (lädt die App neu). */
+async function switchTo(key, url = location.pathname) {
+  if (!AC.hasStash(key) || key === AC.active()) return;
+  await SY.flush();
+  try {
+    AC.stash(AC.active());
+  } catch {
+    return toast('Auf dem Gerät ist kein Platz mehr für ein zweites Konto.');
+  }
+  AC.unstash(key);
+  location.replace(url);
 }
 
 async function refresh(silent = false) {
@@ -466,6 +501,7 @@ function restoreLearning(d) {
     if (!LEARN_KEY.test(k) || typeof v !== 'string' || localStorage.getItem(k) != null) continue;
     try { JSON.parse(v); } catch { continue; }
     localStorage.setItem(k, v);
+    touchSync(k);
   }
 }
 async function restoreFrom(f) {
@@ -687,6 +723,7 @@ const actions = {
   },
   browserAnyway() { S.ob.step = 'school'; render(); },
   obBack() {
+    if (AC.adding() && (S.ob.step === 'school' || S.ob.step === 'welcome')) return actions.cancelAdd();
     const order = { install: 'welcome', school: isIOS && !isStandalone() ? 'install' : 'welcome', login: 'school', push: 'login' };
     S.ob.step = order[S.ob.step] || 'welcome';
     S.ob.error = '';
@@ -735,9 +772,14 @@ const actions = {
         server: sch.server, school: sch.school, schoolName: sch.name, user,
         ...(S.ob.mode === 'secret' ? { secret } : { password }), platform: platform(),
       }, { auth: false, timeout: 60000 });
+      // 1.22: War dieses Konto schon einmal auf dem Gerät (weggepackt)? Dann dessen Daten zurückholen.
+      const key = AC.keyOf(r.state?.account);
+      if (key && AC.hasStash(key)) AC.unstash(key);
+      AC.setAdding(null);
       store.token = r.token;
       S.ob.pw = '';
       setState(r.state);
+      runSync();
       S.ob.nameGuess = guessName(r.state, user);
       S.ob.busy = false;
       if (V.courseOptions(S).length && !V.coursesChosen(S) && !S.state?.account?.teacher) {
@@ -1619,18 +1661,62 @@ const actions = {
   theme(el) { savePrefs({ theme: el.dataset.v }); render(); },
   accent(el) { savePrefs({ accent: el.dataset.v }); haptic(); render(); },
   howInstall() { openSheet(V.installSheet()); },
-  logout() { openSheet(V.confirmLogoutSheet()); },
-  async logoutConfirm() {
+  logout() { openSheet(V.confirmLogoutSheet(S)); },
+  async logoutConfirm(el) {
     if (S.demo) { closeSheet(); location.href = location.pathname; return; }
+    // 1.22: Standard = nur dieses Gerät abmelden. Der Server löscht das Konto erst, wenn es nirgends mehr angemeldet ist.
+    const everything = el?.dataset.v === 'all';
+    await SY.flush();
+    let deleted = false;
     try {
-      await api('logout', { everything: true });
+      deleted = !!(await api('logout', { everything })).deleted;
     } catch { /* lokal trotzdem abmelden */ }
+    const key = AC.active();
+    const next = AC.others()[0];
+    if (key) AC.forget(key);
+    if (next) {
+      // Noch andere Konten auf dem Gerät: Daten dieses Kontos weg, dann zum nächsten wechseln. Push bleibt für die anderen an.
+      AC.wipeActive();
+      AC.unstash(next.key);
+      closeSheet();
+      location.replace(location.pathname);
+      return;
+    }
     try {
       const sub = pushSupported() ? await (await navigator.serviceWorker.ready).pushManager.getSubscription() : null;
       await sub?.unsubscribe();
     } catch { /* egal */ }
+    localStorage.removeItem('pl.sync');
     closeSheet();
-    logoutLocal('Abgemeldet – alles gelöscht.');
+    logoutLocal(deleted ? 'Abgemeldet – Konto gelöscht.' : 'Auf diesem Gerät abgemeldet.');
+  },
+  switchAccount(el) { switchTo(el.dataset.v); },
+  async addAccount() {
+    await SY.flush();
+    const key = AC.active();
+    try {
+      AC.stash(key);
+    } catch {
+      return toast('Auf dem Gerät ist kein Platz mehr für ein zweites Konto.');
+    }
+    AC.setAdding(key || '1');
+    location.replace(location.pathname);
+  },
+  cancelAdd() {
+    const prev = AC.adding();
+    AC.setAdding(null);
+    if (prev && AC.hasStash(prev)) AC.unstash(prev);
+    location.replace(location.pathname);
+  },
+  syncKeep(el) {
+    const c = S.syncConflict;
+    if (!c) return closeSheet();
+    SY.resolve(c, el.dataset.v);
+    S.syncConflict = null;
+    S.grades = store.grades || G.empty();
+    closeSheet();
+    render();
+    toast(el.dataset.v === 'account' ? 'Noten aus deinem Konto übernommen.' : 'Noten von diesem Gerät gespeichert.');
   },
 
   // ---------- Hausaufgaben ----------
@@ -1842,7 +1928,7 @@ async function boot() {
   applyPrefs();
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyPrefs);
   // 1.20: Handy ↔ iPad/Mac-Breite: Layout neu zeichnen (Fenster am Mac breiter/schmaler ziehen)
-  for (const q of ['(min-width: 700px)', '(min-width: 1000px)']) matchMedia(q).addEventListener?.('change', () => { if (S.screen === 'main') render(); });
+  for (const q of ['(min-width: 700px)', '(min-width: 1000px)', '(min-width: 1200px)']) matchMedia(q).addEventListener?.('change', () => { if (S.screen === 'main') render(); });
   const demo = new URLSearchParams(location.search).has('demo');
   if ('serviceWorker' in navigator) {
     if (!demo) navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1857,12 +1943,32 @@ async function boot() {
     navigator.serviceWorker.addEventListener('message', (e) => {
       if (e.data?.type === 'push') loadState();
       if (e.data?.type === 'open') {
+        // 1.22: Mitteilung für ein anderes Konto auf diesem Gerät → erst dorthin wechseln.
+        const accId = new URL(e.data.url, location.href).searchParams.get('acc');
+        const target = accId && AC.byId(accId);
+        if (target && target.key !== AC.active()) return switchTo(target.key, e.data.url);
         openFromUrl(e.data.url);
         if (S.screen === 'main') render();
         if (S._openStudy) loadStudy();
         loadState();
       }
     });
+  }
+  // 1.22: Sync & Konten
+  if (!demo) {
+    setWriteHook(SY.markDirty);
+    SY.init({ api, onChange: onSynced });
+    const accId = new URLSearchParams(location.search).get('acc');
+    const target = accId && AC.byId(accId);
+    if (target && target.key !== AC.active() && AC.hasStash(target.key)) {
+      await SY.flush();
+      AC.stash(AC.active());
+      AC.unstash(target.key);
+      const u = new URL(location.href);
+      u.searchParams.delete('acc');
+      location.replace(u.href);
+      return;
+    }
   }
   if (location.search) {
     openFromUrl(location.href);
@@ -1895,6 +2001,7 @@ async function boot() {
     askCoursesOnce();
   } else {
     S.screen = 'ob';
+    if (AC.adding()) S.ob.step = isIOS && !isStandalone() ? 'install' : 'school'; // 1.22: weiteres Konto
     render();
   }
   document.addEventListener('visibilitychange', () => {

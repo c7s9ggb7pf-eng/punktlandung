@@ -3,6 +3,7 @@ import { esc, icon, hue, flap } from './ui.js';
 import { store } from './lib.js';
 import { studySection } from './study.js';
 import { chatFab } from './chat.js';
+import * as AC from './accounts.js';
 import {
   today, addDays, weekday, nowMin, hhmm, daysFromToday, dayWord, dateLong, ago, until, fmtPeriod, parseDay,
   WD, WD_LONG, isIOS, isStandalone, pushSupported, permission, VERSION,
@@ -532,6 +533,7 @@ export const evaTask = (b) => (b.info || '').split(' · ').map((x) => x.replace(
   .filter((x) => x && !/^(EVA|Entfall|entfällt|Lehrkraft fehlt)$/i.test(x)).join(' · ');
 
 /** 1.20: Breite Bildschirme (iPad, Mac): Woche als Standard, volle Fachnamen in der Wochenansicht. */
+const big = () => typeof matchMedia === 'function' && matchMedia('(min-width: 1200px)').matches;
 const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 700px)').matches;
 export const curView = (S) => S.prefs.view || (wide() ? 5 : 3);
 
@@ -580,7 +582,7 @@ function calendar(S, blocks, days) {
   }
   const start = Math.floor((Math.min(...ref.map((b) => b.s)) - 5) / 15) * 15;
   const end = Math.max(...ref.map((b) => b.e)) + 5;
-  const ppm = wide() ? (view === 1 ? 1.15 : 1.1) : view === 1 ? 1.05 : view === 3 ? 0.95 : 0.85;
+  const ppm = big() ? (view === 1 ? 1.4 : 1.28) : wide() ? (view === 1 ? 1.15 : 1.1) : view === 1 ? 1.05 : view === 3 ? 0.95 : 0.85;
   const H = Math.round((end - start) * ppm);
   const y = (m) => Math.round((m - start) * ppm);
 
@@ -839,6 +841,69 @@ export function nowCard(blocks) {
   return `<section class="now-card slim" aria-label="Jetzt und danach"><div class="nc-row">${left}${right}</div></section>`;
 }
 
+/** 1.21: Wochenleiste Mo–Fr unter dem Datum. Punkt: grau = Unterricht, rot = etwas fällt aus. Am Wochenende die nächste Woche. */
+function weekStrip(S, blocks) {
+  const t = today();
+  const wd = weekday(t);
+  const m = wd === 6 || wd === 0 ? addDays(monday(t), 7) : monday(t);
+  const sel = S.day || t;
+  return `<div class="wk" role="group" aria-label="Diese Woche">${[0, 1, 2, 3, 4].map((i) => {
+    const d = addDays(m, i);
+    const can = blocks.some((b) => b.d === d && b.st === 'cancel' && !isPast(b, t, nowMin()));
+    const has = blocks.some((b) => b.d === d);
+    return `<button class="wk-d ${d === t ? 'today' : ''} ${d === sel && d !== t ? 'sel' : ''} ${d < t ? 'past' : ''}" data-act="day" data-v="${d}"
+      aria-label="${WD_LONG[weekday(d)]} ${Number(d.slice(8))}.${can ? ', Ausfall' : ''}"><span>${WD[weekday(d)]}</span><b>${Number(d.slice(8))}</b><i class="${can ? 'can' : has ? 'has' : ''}"></i></button>`;
+  }).join('')}</div>`;
+}
+
+/** 1.22: Große Ansicht (ab 1200 px) – Tagesablauf unter dem nächsten Ausfall: heute, sonst der nächste Schultag. */
+function dayTimeline(S, blocks) {
+  const t = today();
+  const n = nowMin();
+  const days = [...new Set(blocks.map((b) => b.d))].sort();
+  const todayLeft = blocks.some((b) => b.d === t && b.st !== 'cancel' && b.e > n);
+  const d = todayLeft ? t : days.find((x) => x > t);
+  if (!d) return '';
+  const list = blocks.filter((b) => b.d === d).sort((a, b) => a.s - b.s);
+  const act = list.filter((b) => b.st !== 'cancel');
+  const dt = parseDay(d);
+  const when = d === t ? 'Heute' : daysFromToday(d) === 1 ? 'Morgen' : WD_LONG[dt.getDay()];
+  const sum = act.length ? `${hhmm(act[0].s)} – ${hhmm(Math.max(...act.map((b) => b.e)))}` : 'frei';
+  const rows = list.map((b) => {
+    const cur = d === t && b.s <= n && b.e > n && b.st !== 'cancel';
+    const past = d === t && b.e <= n;
+    const tag = b.st === 'cancel' ? (/EVA/.test(b.info || '') ? 'EVA' : TCH ? 'Entfällt' : 'Fällt aus') : b.st === 'exam' ? 'Klausur' : b.st === 'change' && b.notes[0] ? esc(b.notes[0].split(' statt ')[0].replace(/^Vertretung: /, 'Vertr. ')) : '';
+    const prog = cur ? `<i class="tl-prog" style="width:${Math.round(((n - b.s) / (b.e - b.s)) * 100)}%"></i>` : '';
+    return `<button class="tl-row ${b.st} ${cur ? 'cur' : ''} ${past ? 'past' : ''}" data-act="lesson" data-i="${blocks.indexOf(b)}" style="--h:${hue(b.su, b.sl)}">
+      <span class="tl-t"><b>${hhmm(b.s)}</b>${hhmm(b.e)}</span><span class="tl-bar"></span>
+      <span class="tl-m"><b>${esc(b.sl)}</b><span>${esc([b.ro.join(', '), who(b).join(', ')].filter(Boolean).join(' · '))}</span></span>
+      ${tag ? `<em class="tl-tag">${tag}</em>` : ''}${prog}</button>`;
+  }).join('');
+  return `<section class="tl" aria-label="Tagesablauf"><div class="tl-head"><small>${when} · ${WD[dt.getDay()]} ${dt.getDate()}.</small><span>${sum}</span></div>${rows}</section>`;
+}
+
+/** 1.22: Große Ansicht – wenige große Zahlen über dem Plan (Klausur, Hausaufgaben, Abi-Schnitt, Freistunden). */
+function deskKpis(S, blocks) {
+  const t = today();
+  const n = nowMin();
+  const tiles = [];
+  const ex = blocks.find((b) => b.st === 'exam' && !isPast(b, t, n));
+  if (ex) {
+    const d = daysFromToday(ex.d);
+    tiles.push(['dayOne', ex.d, d === 0 ? 'heute' : d, d === 0 ? '' : d === 1 ? 'Tag' : 'Tage', `bis ${ex.sl.replace(/\s+(LK|GK)$/i, '')}`, 'Klausur']);
+  }
+  const open = (S.state?.homework || []).filter((h) => !h.done);
+  const late = open.filter((h) => h.due < t).length;
+  tiles.push(['tab', 'aufgaben', open.length, 'offen', late ? `${late} überfällig` : open.length ? 'nichts überfällig' : 'alles erledigt', TCH ? 'Aufgaben' : 'Hausaufgaben', late ? 'warn' : '']);
+  const r = !TCH && S.grades?.subjects?.length ? abi(S.grades) : null;
+  if (r?.note) tiles.push(['tab', 'noten', fmt1(r.note), '', `${r.total} / 900 Punkte`, 'Abi-Schnitt']);
+  const st = S.state?.stats;
+  if (st) tiles.push(['tab', 'ich', st.total, 'Std.', `seit ${Number(st.since.slice(8))}.${Number(st.since.slice(5, 7))}.`, 'Freistunden']);
+  return `<div class="kpis">${tiles.slice(0, 4).map(([act, v, big, unit, sub, label, cls = '']) => `
+    <button class="kpi ${cls}" data-act="${act}" data-v="${esc(v)}"><small>${esc(label)}</small>
+      <b>${esc(String(big))}${unit ? `<span>${esc(unit)}</span>` : ''}</b><em>${esc(sub)}</em></button>`).join('')}</div>`;
+}
+
 function plan(S) {
   const blocks = S.state?.snapshot?.blocks || [];
   const t = parseDay(today());
@@ -846,16 +911,18 @@ function plan(S) {
   const head = `<header class="top">${wordmark()}${liveChip(S)}</header>
     <h1 class="title">${WD_LONG[t.getDay()]}, ${t.getDate()}. <span>${MON[t.getMonth()]}</span></h1>`;
   if (!S.state) {
-    return `${head}<div class="hero skel"></div><div class="seg view-seg"></div><div class="cal skel" style="height:360px"></div>`;
+    return `<div class="aura" aria-hidden="true"></div>${head}<div class="hero skel"></div><div class="seg view-seg"></div><div class="cal skel" style="height:360px"></div>`;
   }
   const { days } = visibleDays(S);
   const canPrev = stepDay(S, -1) && stepDay(S, -1) !== days[0];
   const canNext = !!stepDay(S, 1);
-  return `<div class="plan-side">${head}
+  return `<div class="aura" aria-hidden="true"></div><div class="plan-side">${head}${weekStrip(S, blocks)}
     ${staleBox(S)}
     ${nowCard(blocks)}
     ${coursesPrompt(S)}
-    ${hero(S, blocks)}</div>
+    ${hero(S, blocks)}
+    <div class="desk">${dayTimeline(S, blocks)}</div></div>
+    ${deskKpis(S, blocks)}
     <div class="plan-main"><div class="seg view-seg" role="tablist">${[[1, '1 Tag'], [3, '3 Tage'], [5, 'Woche']].map(([k, l]) => `<button role="tab" class="${view === k ? 'on' : ''}" data-act="view" data-v="${k}" aria-selected="${view === k}">${l}</button>`).join('')}</div>
     <div class="cal-nav">
       <button class="icon-btn ghost" data-act="step" data-v="-1" aria-label="Zurück" ${canPrev ? '' : 'disabled'}>${icon('left')}</button>
@@ -882,11 +949,45 @@ function ring(r) {
 
 const GOALS = [1.0, 1.3, 1.5, 1.7, 2.0, 2.5, 3.0];
 
-/** Wunschnoten-Chips: feste Auswahl + eigene Note (falls gesetzt) + „Andere…“. */
-function goalChips(target) {
-  const list = GOALS.includes(target) ? GOALS : [...GOALS, target].sort((a, b) => a - b);
-  return list.map((n) => `<button class="chip ${n === target ? 'on' : ''}" data-act="${GOALS.includes(n) ? 'setGoal' : 'goalCustom'}" data-v="${n}">${fmt1(n)}</button>`).join('')
-    + '<button class="chip goal-own" data-act="goalCustom">Andere …</button>';
+/** 1.21: Wunschnote als kleine Pille ‹ 1,5 ›. Pfeile springen zur nächsten festen Note, Tipp auf die Zahl = eigene Note. */
+function goalPill(target) {
+  const better = [...GOALS].reverse().find((n) => n < target);
+  const worse = GOALS.find((n) => n > target);
+  const btn = (n, ico, lab) => `<button data-act="setGoal" data-v="${n ?? ''}" aria-label="${lab}" ${n == null ? 'disabled' : ''}>${icon(ico)}</button>`;
+  return `<div class="goal-pill">${btn(better, 'left', 'Bessere Wunschnote')}<button class="goal-v" data-act="goalCustom" aria-label="Eigene Wunschnote eintippen">${fmt1(target)}</button>${btn(worse, 'right', 'Schlechtere Wunschnote')}</div>`;
+}
+
+/** 1.21: Schnitt je Halbjahr (über alle Fächer) und bisheriger Schnitt aus echten Noten. */
+function hjAverages(G) {
+  return HJ.map((lab, hj) => {
+    let sum = 0, n = 0, est = false;
+    for (const s of G.subjects) {
+      if (!hjsOf(s).includes(hj)) continue;
+      const r = hjResult(G, s.id, hj);
+      if (r) { sum += r.pts; n++; est = est || !!r.est; }
+    }
+    return { lab, v: n ? sum / n : null, est };
+  });
+}
+function pastAverage(G) {
+  let sum = 0, n = 0;
+  for (const s of G.subjects) for (const hj of hjsOf(s)) { const r = hjResult(G, s.id, hj); if (r && !r.est) { sum += r.pts; n++; } }
+  return n ? sum / n : null;
+}
+
+/** 1.21: feine Verlaufslinie der Halbjahre in der Abi-Karte. */
+function hjSpark(G) {
+  const h = hjAverages(G);
+  const vs = h.map((x) => x.v).filter((v) => v != null);
+  if (vs.length < 2) return '';
+  const lo = Math.min(...vs) - 0.6, hi = Math.max(...vs) + 0.6;
+  const pt = (i, v) => [21.5 + i * 43, 27 - ((v - lo) / (hi - lo)) * 22];
+  const line = h.map((x, i) => (x.v == null ? null : pt(i, x.v).join(','))).filter(Boolean).join(' ');
+  return `<div class="abi-spark" aria-label="Schnitt je Halbjahr: ${h.map((x) => `${x.lab} ${x.v == null ? 'offen' : fmt1(x.v)}`).join(', ')}">
+    <svg viewBox="0 0 172 32" width="172" height="32" aria-hidden="true"><defs><linearGradient id="sparkGrad" x1="0" x2="1"><stop offset="0" stop-color="var(--g1)"/><stop offset=".55" stop-color="var(--g2)"/><stop offset="1" stop-color="var(--g3)"/></linearGradient></defs>
+      <polyline points="${line}" fill="none" stroke="url(#sparkGrad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      ${h.map((x, i) => { const [cx, cy] = x.v == null ? [21.5 + i * 43, 27] : pt(i, x.v); return `<circle cx="${cx}" cy="${cy}" class="${x.v == null ? 'none' : x.est ? 'est' : ''}"/>`; }).join('')}</svg>
+    <div class="abi-spark-l" aria-hidden="true">${h.map((x) => `<span>${x.lab}<b>${x.v == null ? '–' : fmt1(x.v)}</b></span>`).join('')}</div></div>`;
 }
 
 /** Blatt: eigene Wunschnote eintippen (1,0–4,0). */
@@ -917,7 +1018,11 @@ function nextLine(G, r) {
   if (!n) return '';
   if (n.best) return '<p class="abi-next best"><b>1,0</b> – besser geht es nicht.</p>';
   const ex = n.exam && n.exam <= 15 ? `<small>z. B. ${n.exam === 1 ? '1 Punkt' : `${n.exam} Punkte`} mehr in einer Abiprüfung</small>` : '';
-  return `<p class="abi-next"><span class="abi-up">↑</span><span>Noch <b>${n.diff} ${n.diff === 1 ? 'Punkt' : 'Punkte'}</b> bis zur <b>${n.pass ? '4,0 (bestanden)' : fmt1(n.note)}</b>${ex}</span></p>`;
+  // 1.21: schlicht – Text + Fortschrittsbalken im Farbverlauf (wie nah bist du an der nächsten Note?)
+  const band = Math.max(1, pointsFor(n.note) - (r.note != null ? pointsFor(r.note) : pointsFor(n.note) - 18));
+  const prog = Math.max(0.04, Math.min(0.98, 1 - n.diff / band));
+  return `<div class="abi-next" style="--prog:${prog.toFixed(2)}"><p>Noch <b>${n.diff} ${n.diff === 1 ? 'Punkt' : 'Punkte'}</b> bis zur <b>${n.pass ? '4,0 (bestanden)' : fmt1(n.note)}</b>${ex}</p>
+    <i class="abi-next-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(prog * 100)}" aria-label="Fortschritt bis zur nächsten Note"></i></div>`;
 }
 
 /** Ziel-Rechner-Karte im Noten-Tab. */
@@ -939,13 +1044,17 @@ function goalCard(G, blocks) {
     big = `Du brauchst im Schnitt <b class="goal-x ${tone(g.x)}">${g.x} Punkte</b> <span style="white-space:nowrap">(${noteOf(g.x)})</span>`;
     small = `in allem, was noch offen ist: ${g.open ? `${g.open} Halbjahreskurs${g.open > 1 ? 'e' : ''}` : ''}${g.open && g.exams ? ' und ' : ''}${g.exams ? `${g.exams} Prüfung${g.exams > 1 ? 'en' : ''}` : ''} · nötig sind ${g.need} von 900 P.`;
   }
-  const pos = g.x == null ? 100 : (g.x / 15) * 100;
+  const avg = pastAverage(G);
+  const live = !g.done && g.x != null && !g.safe;
+  const more = live && avg != null ? Math.round((g.x - avg) * 10) / 10 : null;
+  const body = live
+    ? `<div class="goal-row"><div class="goal-n"><b>${g.x}</b><span>Punkte im Schnitt<br>nötig <i>(${noteOf(g.x)})</i></span></div>
+      ${avg != null ? `<div class="goal-r"><span>bisher <b>${fmt1(avg)}</b></span>${more > 0 ? `<em>+${fmt1(more)}</em>` : '<em class="ok">reicht</em>'}</div>` : ''}</div>
+      <p class="goal-small">${small}</p>`
+    : `<p class="goal-big">${big}</p><p class="goal-small">${small}</p>`;
   return `<section class="card goal">
-    <div class="goal-h"><small>Ziel-Rechner</small><span>Wunschnote</span></div>
-    <div class="chips goal-chips">${goalChips(target)}</div>
-    <p class="goal-big">${big}</p>
-    ${!g.done && g.x != null && !g.safe ? `<div class="goal-bar"><i style="left:${pos}%"></i></div><div class="goal-scale"><span>0</span><span>5</span><span>10</span><span>15 P.</span></div>` : ''}
-    <p class="goal-small">${small}</p>
+    <div class="goal-h"><small>Ziel-Rechner</small>${goalPill(target)}</div>
+    ${body}
     ${examNeeds(G, target)}
   </section>`;
 }
@@ -1014,15 +1123,16 @@ function noten(S) {
     hint = `<button class="tip" data-act="subject" data-v="${G.subjects[0].id}">${icon('spark')}<span><b>Kurz einrichten</b>Tippe auf ein Fach und markiere deine 2 Leistungskurse und 4 Abifächer – dann stimmt die Hochrechnung.</span></button>`;
   }
   const adm = r ? admission(G, r) : null;
-  const backupTip = G.entries.length >= 5 && (!S.prefs.lastBackup || S.prefs.lastBackup < addDays(today(), -30)) && !S.demo
-    ? `<button class="tip" data-act="backup">${icon('lock')}<span><b>Noten sichern</b>Deine Noten liegen nur auf diesem Handy. ${S.prefs.lastBackup ? 'Letzte Sicherung ist über einen Monat her' : 'Sicher sie einmal als Datei'} – dann sind sie auch bei einem neuen Handy nicht weg.</span></button>` : '';
+  // 1.22: Der Hinweis „Noten sichern“ entfällt – die Noten liegen jetzt im Konto (Sync).
   const summary = r ? `
     <section class="card abi">
       ${ring(r)}
       <div class="abi-txt">
         <small>Abi-Schnitt · Hochrechnung</small>
         <b>${r.total}<span> / 900 P.</span></b>
-        <p>${!r.passed || !adm?.ok ? 'So noch nicht bestanden – siehe „Zulassung & Bestehen“.' : r.est ? `Noch offen: ${r.hjs < 4 ? HJ.slice(r.hjs).join(', ') + (r.examsMissing ? ' und die Prüfungen' : '') : 'die Prüfungen'}` : 'Alles eingetragen.'}</p>
+        ${(() => { const sp = hjSpark(G); const warn = !r.passed || !adm?.ok;
+          // 1.21: Die Halbjahres-Linie ersetzt den Satz „Noch offen …“; die Warnung bleibt immer.
+          return `${sp}${warn ? '<p>So noch nicht bestanden – siehe „Zulassung & Bestehen“.</p>' : sp ? '' : `<p>${r.est ? `Noch offen: ${r.hjs < 4 ? HJ.slice(r.hjs).join(', ') + (r.examsMissing ? ' und die Prüfungen' : '') : 'die Prüfungen'}` : 'Alles eingetragen.'}</p>`}`; })()}
       </div>
       ${nextLine(G, r)}
       <div class="abi-blocks"><span>Block I<b>${r.block1}<i>/600</i></b></span><span>Block II<b>${r.block2}<i>/300</i></b></span>${r.deficits ? `<span class="warn">Unterkurse<b>${r.deficits}</b></span>` : ''}</div>
@@ -1043,7 +1153,7 @@ function noten(S) {
   const days = G.abiDate ? daysFromToday(G.abiDate) : null;
   const countdown = days != null && days >= 0
     ? `<button class="countdown" data-act="abiDate"><b>${days}</b><span>${days === 1 ? 'Tag' : 'Tage'} bis zur ersten Abiprüfung<small>${esc(dateLong(G.abiDate))} · noch ${Math.floor(days / 7)} Wochen</small></span></button>` : '';
-  return `${head}${countdown}${examPrompts(S, G)}${hint}${backupTip}${summary}${r ? admissionCard(G, r) : ''}${r ? goalCard(G, S.state?.snapshot?.blocks) : ''}
+  return `${head}${countdown}${examPrompts(S, G)}${hint}${summary}${r ? admissionCard(G, r) : ''}${r ? goalCard(G, S.state?.snapshot?.blocks) : ''}
     <section class="card subjects">
       <div class="subj head"><span class="sn">Fach</span>${HJ.map((h, i) => `<span class="${i === cur ? 'cur' : ''}">${h}</span>`).join('')}<span class="avg">Ø</span></div>
       ${rows}
@@ -1053,7 +1163,7 @@ function noten(S) {
     <button class="btn link" data-act="addSubject">Fach hinzufügen (z. B. nur Q1)</button>
     ${G.bll?.on ? '' : '<button class="btn link" data-act="bllOpen">Besondere Lernleistung hinzufügen (5. Abiturfach)</button>'}
     ${G.abiDate ? '' : '<button class="btn link" data-act="abiDate">Abi-Countdown: Datum der ersten Prüfung eintragen</button>'}
-    <p class="fine center">Deine Noten bleiben nur auf diesem Handy. Hochrechnung nach APO-GOSt NRW, vereinfacht – ohne Gewähr.</p>`;
+    <p class="fine center">Deine Noten sind in deinem Konto gespeichert – auf jedem Gerät gleich. Hochrechnung nach APO-GOSt NRW, vereinfacht – ohne Gewähr.</p>`;
 }
 
 export function subjectSheet(G, sid) {
@@ -1266,6 +1376,17 @@ function pushRow(S) {
   return `<div class="row"><span class="r-ico warn">${icon('bell')}</span><span class="label">Mitteilungen sind aus${dev.pushError ? `<small>${esc(dev.pushError)}</small>` : '<small>Ohne sie verpasst du Ausfälle.</small>'}</span><button class="mini acc" data-act="pushOn" ${S.busy.push ? 'disabled' : ''}>Einschalten</button></div>`;
 }
 
+/** 1.22: Weitere Konten auf diesem Gerät + „Konto hinzufügen“. */
+function accountsGroup(S) {
+  if (S.demo) return '';
+  const others = AC.others();
+  return `<h4 class="section-title">Konten</h4>
+    <div class="group">
+      ${others.map((a) => `<button class="row link" data-act="switchAccount" data-v="${esc(a.key)}"><span class="avatar xs">${esc((a.name || '?').trim().slice(0, 1).toUpperCase())}</span><span class="label">${esc(a.name || '')}<small>${esc(a.school || '')} · wechseln</small></span>${icon('swap', 'chev')}</button>`).join('')}
+      <button class="row link" data-act="addAccount"><span class="r-ico">${icon('plus')}</span><span class="label">Weiteres Konto hinzufügen<small>Zum Beispiel ein zweiter Untis-Zugang</small></span>${icon('right', 'chev')}</button>
+    </div>`;
+}
+
 function me(S) {
   const acc = S.state?.account || {};
   const name = firstName(S) || acc.user || 'Du';
@@ -1315,6 +1436,8 @@ function me(S) {
       ${acc.status === 'auth_failed' ? `<button class="row link" data-act="relogin"><span class="r-ico warn">${icon('key')}</span><span class="label">Neu anmelden</span>${icon('right', 'chev')}</button>` : ''}
     </div>
 
+    ${accountsGroup(S)}
+
     <h4 class="section-title">Kalender</h4>
     <div class="group">
       <button class="row link" data-act="exportIcs"><span class="r-ico">${icon('plan')}</span><span class="label">In meinen Kalender übernehmen<small>Stunden der nächsten 2 Wochen, Klausuren und Hausaufgaben – als Kalenderdatei</small></span>${icon('right', 'chev')}</button>
@@ -1322,7 +1445,7 @@ function me(S) {
 
     <h4 class="section-title">Noten</h4>
     <div class="group">
-      <button class="row link" data-act="backup"><span class="r-ico">${icon('lock')}</span><span class="label">Noten & Lernen sichern<small>${p.lastBackup ? 'Zuletzt am ' + esc(dateLong(p.lastBackup)) : 'Noch nie gesichert'} · als Datei, z. B. in iCloud</small></span>${icon('right', 'chev')}</button>
+      <button class="row link" data-act="backup"><span class="r-ico">${icon('lock')}</span><span class="label">Noten & Lernen sichern<small>Zusätzlich als Datei, z. B. in iCloud${p.lastBackup ? ' · zuletzt am ' + esc(dateLong(p.lastBackup)) : ''}</small></span>${icon('right', 'chev')}</button>
       <label class="row link up-row"><span class="r-ico">${icon('refresh')}</span><span class="label">Noten wiederherstellen<small>Aus einer gesicherten Datei</small></span>${icon('right', 'chev')}<input type="file" accept="application/json,.json" data-file="restore" aria-label="Sicherungsdatei wählen"></label>
     </div>
 
@@ -1346,7 +1469,7 @@ function me(S) {
       <div class="row"><span class="label">Version ${VERSION}<small>Kein offizielles Produkt der Untis GmbH.</small></span></div>
     </div>
 
-    <button class="btn danger" data-act="logout">${icon('out')}Abmelden & Daten löschen</button>
+    <button class="btn danger" data-act="logout">${icon('out')}Abmelden</button>
     </div></div>
     <p class="fine center">Mit ${'<span class="heart">♥</span>'} gebaut für alle, die gern ausschlafen.</p>`;
 }
@@ -1364,6 +1487,7 @@ export function main(S) {
       <button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-v="${k}" aria-current="${tab === k ? 'page' : 'false'}" aria-label="${label}">
         ${icon(ic)}<span>${label}</span>${k === 'aufgaben' && dueSoon && tab !== 'aufgaben' ? `<em class="badge">${dueSoon}</em>` : ''}
       </button>`).join('')}
+      ${S.state?.account ? `<div class="tb-foot"><span class="tb-av">${esc(((S.state.account.name || S.state.account.user || '?').split(/[ ,]+/).filter(Boolean).pop() || '?')[0].toUpperCase())}</span><span class="tb-who"><b>${esc(firstName(S) || S.state.account.name || S.state.account.user)}</b><span>${esc(S.state.account.schoolName || '')}</span></span></div>` : ''}
     </nav>`;
 }
 
@@ -1424,12 +1548,27 @@ export function reportSheet(b, busy = false) {
   </form>`;
 }
 
-export function confirmLogoutSheet() {
+export function confirmLogoutSheet(S) {
+  const n = S?.state?.devices || 1;
   return `<div class="sheet-body">
-    <h3 class="sheet-title">Wirklich abmelden?</h3>
-    <p class="muted">Deine Untis-Zugangsdaten, dein gespeicherter Plan und der Verlauf werden sofort vom Server gelöscht. Du bekommst dann keine Mitteilungen mehr. Deine Noten bleiben auf diesem Handy.</p>
-    <button class="btn danger solid" data-act="logoutConfirm">Ja, abmelden & löschen</button>
+    <h3 class="sheet-title">Abmelden?</h3>
+    <p class="muted">${n > 1
+      ? `Du bist noch auf ${n - 1 === 1 ? 'einem weiteren Gerät' : `${n - 1} weiteren Geräten`} angemeldet. Dort bleibt alles, wie es ist – nur dieses Gerät wird abgemeldet.`
+      : 'Das ist dein letztes Gerät. Beim Abmelden werden dein Konto, deine Noten und deine Untis-Zugangsdaten vom Server gelöscht.'}</p>
+    <button class="btn danger solid" data-act="logoutConfirm">${n > 1 ? 'Auf diesem Gerät abmelden' : 'Abmelden & löschen'}</button>
+    ${n > 1 ? '<button class="btn danger" data-act="logoutConfirm" data-v="all">Überall abmelden & Konto löschen</button>' : ''}
     <button class="btn soft" data-act="closeSheet">Abbrechen</button>
+  </div>`;
+}
+
+/** 1.22: Erster Abgleich – auf dem Gerät und im Konto stehen unterschiedliche Noten. */
+export function syncConflictSheet(c) {
+  const sum = (g) => `${g?.entries?.length || 0} Noten · ${g?.subjects?.length || 0} Fächer`;
+  return `<div class="sheet-body">
+    <h3 class="sheet-title">Welche Noten behalten?</h3>
+    <p class="muted">Auf diesem Gerät stehen andere Noten als in deinem Konto. Die anderen werden nicht gelöscht, sondern als Sicherung aufgehoben.</p>
+    <button class="btn solid" data-act="syncKeep" data-v="account">Aus dem Konto<small class="btn-sub">${sum(c.server)}</small></button>
+    <button class="btn soft" data-act="syncKeep" data-v="here">Von diesem Gerät<small class="btn-sub">${sum(c.local)}</small></button>
   </div>`;
 }
 

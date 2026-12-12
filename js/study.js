@@ -1,26 +1,28 @@
 // Punktlandung – Lernen für Klausuren: Lernsets, Dokumente, KI-Lernhilfe (Überblick, Karten, Quiz, Prüfung).
 import { esc, icon, hue } from './ui.js';
-import { today, daysFromToday, dateLong, addDays } from './lib.js';
+import { today, daysFromToday, dateLong, addDays, touch } from './lib.js';
 import * as PL from './plan.js';
 import * as LN from './learn.js';
 
 const short = (s) => String(s || '').replace(/\s+(LK|GK|ZK)$/i, '');
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** Lernfortschritt je Set (nur auf dem Handy): gewusste Karten, Quiz-Bestwert, eigene Antworten + Bewertungen. */
+/** Lernfortschritt je Set (auf dem Handy, ab 1.22 auch im Konto): gewusste Karten, Quiz-Bestwert, eigene Antworten + Bewertungen. */
 export function progress(id) {
   try { return { known: [], best: null, answers: {}, results: {}, ...JSON.parse(localStorage.getItem('pl.study.' + id) || '{}') }; } catch { return { known: [], best: null, answers: {}, results: {} }; }
 }
 export function saveProgress(id, p) {
   try { localStorage.setItem('pl.study.' + id, JSON.stringify(p)); } catch { /* egal */ }
+  touch('pl.study.' + id);
 }
 
-/** Eigene Karteikarten (ohne KI) – nur auf dem Handy, je Lernset. */
+/** Eigene Karteikarten (ohne KI) je Lernset – ab 1.22 auch im Konto gespeichert. */
 export function ownCards(id) {
   try { return JSON.parse(localStorage.getItem('pl.cards.' + id) || '[]'); } catch { return []; }
 }
 export function saveOwnCards(id, cards) {
   try { localStorage.setItem('pl.cards.' + id, JSON.stringify(cards)); } catch { /* egal */ }
+  touch('pl.cards.' + id);
 }
 /** Alle Karten eines Sets: zuerst die der KI (falls vorhanden), dann die eigenen. */
 export const cardsOf = (s) => [...(s?.material?.cards || []), ...ownCards(s?.id)];

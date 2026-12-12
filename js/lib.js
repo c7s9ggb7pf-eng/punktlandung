@@ -1,7 +1,7 @@
 // Punktlandung – Grundlagen: Speicher, Server-Anbindung, Mitteilungen, Zeit.
 
 export const API = 'https://ahgjcjkbkvkyedztyory.supabase.co/functions/v1/punktlandung';
-export const VERSION = '1.20.1';
+export const VERSION = '1.22.0';
 
 // ---------- Speicher (lokal auf dem Gerät) ----------
 const read = (k, fb) => {
@@ -17,7 +17,13 @@ const write = (k, v) => {
     if (v == null) localStorage.removeItem(k);
     else localStorage.setItem(k, JSON.stringify(v));
   } catch { /* privater Modus o. Ä. */ }
+  touch(k);
 };
+
+// 1.22: Sync – wer etwas speichert, meldet es hier; sync.js lädt es dann zum Konto hoch.
+let writeHook = null;
+export const setWriteHook = (fn) => { writeHook = fn; };
+export const touch = (k) => { try { writeHook?.(k); } catch { /* egal */ } };
 
 function idb() {
   return new Promise((resolve, reject) => {
@@ -37,7 +43,7 @@ export async function idbGet(key) {
     });
   } catch { return null; }
 }
-async function idbPut(key, value) {
+export async function idbPut(key, value) {
   try {
     const db = await idb();
     await new Promise((resolve, reject) => {
